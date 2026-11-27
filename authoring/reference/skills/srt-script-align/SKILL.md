@@ -9,12 +9,14 @@ Fixes speech-to-text mistakes in an SRT by replacing cue text with the script's 
 
 ## With NUCS connected (Claude Desktop with the NUCS extension)
 
-If the NUCS tools are available, use NUCS as the source and the destination, so the user handles only the Premiere SRT:
-- **Script:** get it with `get_topic_source(topic)` instead of asking for the markdown. It is the validated script exactly as NUCS holds it, including edits made after filming. Write it to a file and run the script on it as below.
-- **Edit SRT:** the user attaches the Premiere export as usual.
-- **When the user is happy with the corrected SRT:** ask them to save it (to Downloads, or another folder the extension may read), then call `upload_subtitles_from_disk(topic, path)`. It uploads the file byte for byte (BOM and CRLF kept) as the topic's recorded SRT. If NUCS already holds a different SRT for the topic, nothing is replaced. Say so, and only call it again with `replace: true` once the user has agreed.
+If the NUCS tools are available (`align_subtitles_from_disk` among them), **don't run the script below yourself, and don't fetch the topic's script.** NUCS runs this same aligner against the validated script it holds, on the user's own files, so nothing has to be retyped or downloaded:
+1. **Align:** call `align_subtitles_from_disk(topic, path)`. `path` is where the user saved the Premiere export: the `.srt` itself, or a folder such as `~/Downloads`, in which case the newest `.srt` there is used, preferring one named for the topic. A file attached to the chat can't be reached this way, so ask where it's saved instead. Say which file it used.
+2. **Report:** go through the report it returns, as in "After running — always" below: the cues changed, any script text not spoken (quoted), removed cues and REVIEW flags with timecodes, and likely deliberate deviations. `get_aligned_subtitles(topic)` shows the full corrected SRT if you need to quote cues.
+3. **Iterate:** if the user fixes the edit and re-exports, align again.
+4. **Install:** when they're happy, call `accept_aligned_subtitles(topic)`. It makes the draft the topic's recorded SRT. If NUCS already holds a different SRT, nothing is replaced. Say so, and only call it again with `replace: true` once the user has agreed. If it says the script has changed since aligning, align again.
 
-Everything below is unchanged.
+Use the steps below only when the NUCS tools aren't there (for example in the claude.ai web app).
+
 
 ## Inputs
 1. The script. For topic markdown files, only the `> **Say:** ...` blockquotes are the spoken script (headings, bullets and image lines are slide content, not narration — ignore them). Blockquotes may wrap across several `>` lines; words hyphenated at a line end ("rule-\nbased") are rejoined. For anything else, use `--plain`.

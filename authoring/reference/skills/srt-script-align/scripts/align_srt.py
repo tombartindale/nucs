@@ -81,18 +81,10 @@ def wrap(words, width):
         if best is None or max(len(a), len(b)) < best[0]: best = (max(len(a), len(b)), a, b)
     return best[1] + '\r\n' + best[2]
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('script'); ap.add_argument('srt'); ap.add_argument('out')
-    ap.add_argument('--say-prefix', default='**Say:**')
-    ap.add_argument('--plain', action='store_true')
-    ap.add_argument('--max-line', type=int, default=42)
-    ap.add_argument('--max-drop-run', type=int, default=5)
-    ap.add_argument('--report')
-    a = ap.parse_args()
-
-    sw = load_script(a.script, a.say_prefix, a.plain)
-    cues = load_srt(a.srt)
+def align_files(script, srt, out, say_prefix='**Say:**', plain=False, max_line=42, max_drop_run=5):
+    """Align SRT to SCRIPT, write the corrected SRT to OUT, and return the report."""
+    sw = load_script(script, say_prefix, plain)
+    cues = load_srt(srt)
     tw, owner = [], []
     for i, (_, x) in enumerate(cues):
         for w in x.split(): tw.append(w); owner.append(i)
@@ -113,7 +105,7 @@ def main():
             while e < m and assign[e] is None: e += 1
             prev = assign[k-1] if k > 0 else None
             nxt = assign[e] if e < m else None
-            if e - k > a.max_drop_run:
+            if e - k > max_drop_run:
                 dropped.append(' '.join(sw[k:e])); tgt = -1
             elif prev is None: tgt = nxt
             elif nxt is not None and re.search(r'[,.?!:;]$', sw[k-1]): tgt = nxt
@@ -124,31 +116,43 @@ def main():
     for k in range(1, m):
         if assign[k] != -1 and assign[k-1] != -1 and assign[k] < assign[k-1]: assign[k] = assign[k-1]
 
-    out, empty, changed = [], [], []
+    out_cues, empty, changed = [], [], []
     for ci, (t, x) in enumerate(cues):
         words = [sw[k] for k in range(m) if assign[k] == ci]
         if not words: empty.append(ci + 1); continue
         if norm(' '.join(words)) != norm(x): changed.append({'cue': ci+1, 'before': x, 'after': ' '.join(words)})
-        out.append((t, words))
-    res = [f"{n}\r\n{t}\r\n{wrap(w, a.max_line)}\r\n" for n, (t, w) in enumerate(out, 1)]
-    open(a.out, 'w', encoding='utf-8-sig', newline='').write('\r\n'.join(res) + '\r\n')
+        out_cues.append((t, words))
+    res = [f"{n}\r\n{t}\r\n{wrap(w, max_line)}\r\n" for n, (t, w) in enumerate(out_cues, 1)]
+    open(out, 'w', encoding='utf-8-sig', newline='').write('\r\n'.join(res) + '\r\n')
 
     def secs(ts):
         h, mi, r = ts.split(':'); sc, ms = r.split(','); return int(h)*3600+int(mi)*60+int(sc)+int(ms)/1000
     flags = []
-    for n, (t, w) in enumerate(out):
+    for n, (t, w) in enumerate(out_cues):
         a_, b_ = t.split(' --> ')
-        gb = secs(a_) - secs(out[n-1][0].split(' --> ')[1]) if n else 0
-        ga = secs(out[n+1][0].split(' --> ')[0]) - secs(b_) if n + 1 < len(out) else 0
+        gb = secs(a_) - secs(out_cues[n-1][0].split(' --> ')[1]) if n else 0
+        ga = secs(out_cues[n+1][0].split(' --> ')[0]) - secs(b_) if n + 1 < len(out_cues) else 0
         if len(w) <= 2 and (gb > 3 or ga > 3):
             flags.append({'cue': n+1, 'time': a_, 'text': ' '.join(w), 'gap_before_s': round(gb, 1), 'gap_after_s': round(ga, 1)})
-    rep = {'review_flags': flags, 'cues_in': len(cues), 'cues_out': len(out), 'cues_changed': len(changed),
-           'script_text_not_spoken': dropped, 'cues_with_no_script_match_removed': empty,
-           'changes': changed}
+    return {'review_flags': flags, 'cues_in': len(cues), 'cues_out': len(out_cues), 'cues_changed': len(changed),
+            'script_text_not_spoken': dropped, 'cues_with_no_script_match_removed': empty,
+            'changes': changed}
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('script'); ap.add_argument('srt'); ap.add_argument('out')
+    ap.add_argument('--say-prefix', default='**Say:**')
+    ap.add_argument('--plain', action='store_true')
+    ap.add_argument('--max-line', type=int, default=42)
+    ap.add_argument('--max-drop-run', type=int, default=5)
+    ap.add_argument('--report')
+    a = ap.parse_args()
+
+    rep = align_files(a.script, a.srt, a.out, a.say_prefix, a.plain, a.max_line, a.max_drop_run)
     if a.report: json.dump(rep, open(a.report, 'w'), indent=2, ensure_ascii=False)
-    print(f"cues in/out: {len(cues)}/{len(out)}  changed: {len(changed)}")
-    for d in dropped: print('NOT SPOKEN (dropped):', d)
-    if empty: print('REMOVED empty cues:', empty)
-    for f in flags: print(f"REVIEW cue {f['cue']} @ {f['time'][:12]}: '{f['text']}' (gap before {f['gap_before_s']}s, after {f['gap_after_s']}s) - likely retake")
+    print(f"cues in/out: {rep['cues_in']}/{rep['cues_out']}  changed: {rep['cues_changed']}")
+    for d in rep['script_text_not_spoken']: print('NOT SPOKEN (dropped):', d)
+    if rep['cues_with_no_script_match_removed']: print('REMOVED empty cues:', rep['cues_with_no_script_match_removed'])
+    for f in rep['review_flags']: print(f"REVIEW cue {f['cue']} @ {f['time'][:12]}: '{f['text']}' (gap before {f['gap_before_s']}s, after {f['gap_after_s']}s) - likely retake")
 
 if __name__ == '__main__': main()

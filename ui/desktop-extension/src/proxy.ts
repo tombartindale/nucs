@@ -5,7 +5,9 @@
 // tool on the server needs no new extension. The one thing that cannot go through the server
 // is reading this computer's files, so import_from_disk lives here: it reads a folder, zip or
 // .md file from the folders the person allowed, and uploads the bytes straight to NUCS's
-// intake. Nothing binary ever passes through Claude.
+// intake. Nothing binary ever passes through Claude. The same goes for subtitles:
+// align_subtitles_from_disk sends the editor's SRT to NUCS, which corrects it against the
+// script it holds, and upload_subtitles_from_disk sends an SRT that is already corrected.
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
@@ -56,9 +58,9 @@ export const SUBTITLES_TOOL: Tool = {
   name: 'upload_subtitles_from_disk',
   title: "Upload a topic's recorded SRT from this computer",
   description: "Uploads an .srt file from this computer as a topic's recorded subtitles in NUCS (edit/master.srt for English, "
-    + 'edit/master.zh.srt for Mandarin), byte for byte: BOM and line endings are kept, nothing is retyped. Use it for the corrected '
-    + 'SRT once the person has saved it and is happy with it. If the topic already has a different SRT, nothing is replaced and the '
-    + 'difference is reported; pass replace only after the person has agreed to overwrite it. Only folders allowed in the '
+    + 'edit/master.zh.srt for Mandarin), byte for byte: BOM and line endings are kept, nothing is retyped. Use it only for an SRT '
+    + "that is already corrected; for the editor's rough export use align_subtitles_from_disk, then accept_aligned_subtitles. "
+    + 'If the topic already has a different SRT, nothing is replaced and the difference is reported; pass replace only after the person has agreed to overwrite it. Only folders allowed in the '
     + 'extension settings can be read (the Downloads folder by default).',
   inputSchema: {
     type: 'object',
@@ -71,6 +73,27 @@ export const SUBTITLES_TOOL: Tool = {
     required: ['topic', 'path'],
   },
   annotations: { destructiveHint: true },
+};
+export const ALIGN_TOOL: Tool = {
+  name: 'align_subtitles_from_disk',
+  title: "Correct the editor's SRT against the script",
+  description: "Takes the video editor's rough SRT for a topic (e.g. Premiere's export) from this computer and has NUCS correct it "
+    + "against the topic's validated script: every cue keeps its number and timing, and its text becomes the script's wording. Use "
+    + 'this instead of fetching the script and aligning it yourself. Returns the report (cues changed, script text never spoken, '
+    + 'cues removed for matching no script, short cues beside long gaps that are likely retakes). The corrected SRT is kept in NUCS '
+    + 'as a draft (get_aligned_subtitles shows it); nothing is installed until accept_aligned_subtitles. Run it again after the '
+    + 'person re-exports from the editor. path may be the .srt or a folder, in which case the newest .srt there is used (one named '
+    + 'for the topic if there is one); a file attached to the chat cannot be read, ask where it is saved instead. Only folders '
+    + 'allowed in the extension settings can be read (the Downloads folder by default).',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      topic: { type: 'string', description: 'Topic id, e.g. KV7015-U01-T03' },
+      path: { type: 'string', default: '~/Downloads', description: 'The .srt, or a folder to take the newest .srt from, e.g. ~/Downloads' },
+    },
+    required: ['topic'],
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false },
 };
 const TOPIC_RE = /^[A-Z]{2}\d{4}-U\d{2}-T\d{2}$/;
 const SRT_MAX = 5 * 1024 * 1024;
@@ -129,6 +152,22 @@ export function packageSource(real: string): { name: string; bytes: Uint8Array; 
   const n = Object.keys(files).length;
   if (!Object.keys(files).some((f) => f.toLowerCase().endsWith('.md'))) throw new Error(`${real} has no .md files in it.`);
   return { name: `${basename(real)}.zip`, bytes: zipSync(files), files: n };
+}
+
+/** The SRT to align: `real` itself, or the newest .srt in that folder, preferring one named for the topic. */
+export function pickSrt(real: string, topic: string): string {
+  const st = statSync(real);
+  if (st.isFile()) {
+    if (extname(real).toLowerCase() !== '.srt') throw new Error('That is not an .srt file.');
+    return real;
+  }
+  const srts = readdirSync(real).filter((n) => !SKIP.test(n) && extname(n).toLowerCase() === '.srt')
+    .map((n) => ({ p: join(real, n), n, t: statSync(join(real, n)).mtimeMs }))
+    .filter((f) => statSync(f.p).isFile())
+    .sort((a, b) => b.t - a.t);
+  if (!srts.length) throw new Error(`There is no .srt file in ${real}. Export the subtitles from the editor there, or give the file's path.`);
+  const named = srts.filter((f) => f.n.toUpperCase().includes(topic));
+  return (named[0] ?? srts[0]).p;
 }
 
 const textResult = (t: string, isError = false): CallToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
@@ -242,6 +281,35 @@ export function createProxy(o: ProxyOptions): Server {
     return { content, ...(outcome.isError ? { isError: true } : {}) };
   }
 
+  async function alignFromDisk(args: Record<string, unknown>): Promise<CallToolResult> {
+    const topic = typeof args.topic === 'string' ? args.topic.trim().toUpperCase() : '';
+    if (!TOPIC_RE.test(topic)) return textResult('Give the topic id, e.g. KV7015-U01-T03.', true);
+    let file: string;
+    let bytes: Uint8Array;
+    try {
+      file = pickSrt(checkPath(typeof args.path === 'string' && args.path.trim() ? args.path : '~/Downloads', folders), topic);
+      if (statSync(file).size > SRT_MAX) throw new Error('That file is too large to be a subtitle file.');
+      bytes = readFileSync(file);
+    } catch (e) {
+      return textResult((e as Error).message, true);
+    }
+    let res: Response;
+    try {
+      res = await fetch(`${base}/api/topic/${topic}/subtitles/align`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/x-subrip' }, body: bytes });
+    } catch (e) {
+      return textResult(explain(e).message, true);
+    }
+    const body = await res.text();
+    if (!res.ok) {
+      let msg = body;
+      try { msg = (JSON.parse(body) as { error?: string }).error ?? body; } catch { /* text */ }
+      return textResult(res.status === 401 ? explain(new Error('401')).message : `NUCS could not align it: ${msg}`, true);
+    }
+    const when = new Date(statSync(file).mtimeMs).toLocaleString();
+    return textResult(`Aligned ${file} (saved ${when}) against NUCS's script for ${topic}. This is a draft in NUCS: the recorded `
+      + `SRT is unchanged until accept_aligned_subtitles.\n\n${body}`);
+  }
+
   const server = new Server({ name: 'nucs', version: VERSION }, {
     capabilities: { tools: {}, prompts: {} },
     instructions: 'NUCS is the production system for the programme\'s modules, units and topics. Use its tools as the ground truth, '
@@ -250,11 +318,12 @@ export function createProxy(o: ProxyOptions): Server {
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     const { tools } = await onRemote((c) => c.listTools());
-    return { tools: [...tools, IMPORT_TOOL, SUBTITLES_TOOL] };
+    return { tools: [...tools, IMPORT_TOOL, ALIGN_TOOL, SUBTITLES_TOOL] };
   });
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     if (req.params.name === IMPORT_TOOL.name) return importFromDisk(req.params.arguments ?? {});
     if (req.params.name === SUBTITLES_TOOL.name) return uploadSubtitles(req.params.arguments ?? {});
+    if (req.params.name === ALIGN_TOOL.name) return alignFromDisk(req.params.arguments ?? {});
     try {
       return await onRemote((c) => c.callTool(req.params)) as CallToolResult;
     } catch (e) {

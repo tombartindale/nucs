@@ -10,7 +10,7 @@ Claude Desktop ──stdio──▶ NUCS extension (on your computer) ──HTTP
 
 - **What the server provides.** `/mcp` on the NUCS server ([ui/server/src/mcp.ts](../ui/server/src/mcp.ts)) offers tools that call NUCS's own API, so every existing rule applies. For example, intake never overwrites a topic that differs unless you ask it to, and only the author of a comment can delete it.
 - **Who it acts as.** Everything Claude writes is recorded as you. QA comments show a **via Claude** chip, and intake jobs are labelled `· via Claude` on the Jobs page.
-- **What the extension does.** The extension ([ui/desktop-extension/](../ui/desktop-extension/)) passes every server tool through to Claude unchanged, and adds one tool of its own, `import_from_disk`, because only something running on your computer can read your files. File contents go straight to NUCS and never pass through Claude.
+- **What the extension does.** The extension ([ui/desktop-extension/](../ui/desktop-extension/)) passes every server tool through to Claude unchanged, and adds its own tools for reading your files (`import_from_disk`, `align_subtitles_from_disk`, `upload_subtitles_from_disk`), because only something running on your computer can read them. File contents go straight to NUCS and never pass through Claude.
 
 ## Setting it up
 
@@ -34,7 +34,7 @@ Claude Desktop ──stdio──▶ NUCS extension (on your computer) ──HTTP
 | "Import ~/Downloads/KV7016-U04 from Jane" | the `import_tutor_content` prompt: `import_from_disk` with check_only first, a summary and the diffs, and then the real import only once you agree |
 | "Review video:KV7015-U01-T03" | the `review_qa_item` prompt: the English and Mandarin scripts, the Mandarin subtitles, and the existing comments, then a proposed list of anchored comments. It posts only the ones you choose. |
 | "Which QA items need attention in KV7015?" | `list_qa_items` |
-| "Correct the subtitles for KV7015-U01-T03" (with the edit's SRT attached) | your `srt-script-align` skill. With NUCS connected, it gets the script from NUCS (`get_topic_source`). Once you have saved the result, `upload_subtitles_from_disk` makes it the recorded SRT. |
+| "Correct the subtitles for KV7015-U01-T03, the Premiere export is in Downloads" | the `align_subtitles` prompt, or your `srt-script-align` skill. `align_subtitles_from_disk` sends the export to NUCS, which aligns it against the script it holds using the skill's own aligner. Claude goes through the report with you: changes, unspoken script text, retakes and gaps. Re-export and it aligns again. When you're happy, `accept_aligned_subtitles` makes it the recorded SRT. Don't attach the SRT to the chat; just say where it's saved. |
 | "Reconcile KV7015" | the `reconcile_module` prompt: the course map against the topics that were built (titles, order, minutes, outcome coverage), and assessment alignment. It changes nothing. |
 
 The prompts are listed in Claude Desktop's **+** menu under NUCS.
@@ -54,6 +54,9 @@ The prompts are listed in Claude Desktop's **+** menu under NUCS.
 | `intake_check(text)`, `intake_submit(text, replace?)` | `intake_submit` does | Intake for pasted markdown, the same as the Intake page |
 | `import_from_disk(path, check_only, replace, scope?)` | when `check_only` is false | Intake for a folder, `.zip` or `.md` on your computer. This tool runs in the extension. |
 | `get_job_result(job_id)` | no | Waits for a NUCS job to finish and returns its outcome |
+| `align_subtitles_from_disk(topic, path?)` | a draft only | Sends the editor's SRT (the file, or the newest `.srt` in a folder, `~/Downloads` by default) to NUCS, which corrects its text against the topic's script and keeps the result as a draft in `<topic>/build/align/`. Returns the report. This tool runs in the extension. |
+| `get_aligned_subtitles(topic)` | no | The draft: the corrected SRT and its report, and whether the script has changed since |
+| `accept_aligned_subtitles(topic, replace?)` | yes | Makes the draft the topic's recorded SRT. It refuses if the script changed after aligning, and won't replace a different SRT unless you agree. |
 | `upload_subtitles_from_disk(topic, path, lang, replace?)` | yes | Uploads an `.srt` from your computer as the topic's recorded SRT, byte for byte. It refuses to replace a different SRT unless you agree. This tool runs in the extension. |
 
 Images embedded in markdown as `data:` URIs are extracted by `bcn intake` into `assets/fig-N.<ext>`, whichever route the content came in by. They're matched to existing images by content, not by position.
@@ -64,10 +67,11 @@ Images embedded in markdown as `data:` URIs are extracted by `bcn intake` into `
 - **Adding a tool:** add it in [mcp.ts](../ui/server/src/mcp.ts) only. The extension passes the server's tools through without listing them itself, so it doesn't need a new release. Keep each tool a thin wrapper over an existing API route.
 - **Tokens** ([api-tokens.ts](../ui/server/src/api-tokens.ts)):
   - only the sha256 hash is stored;
-  - they're accepted only on `/mcp` and `/api/intake/upload`;
+  - they're accepted only on `/mcp`, `/api/intake/upload`, subtitle uploads to `/api/topic/:id/media`, and `/api/topic/:id/subtitles/align`;
   - they can't create other tokens;
   - the owner is re-checked against the allowlist each time a token is used.
 - **How tools call the API:** in-process, with `fastify.inject`. Each call carries a secret generated when the process starts. A request from outside that presents that header with any other value is refused.
+- **The aligner** is `tooling/bcn/srtalign.py`, a byte-for-byte copy of the skill's `scripts/align_srt.py`. A test keeps the two identical, so change both together and re-upload the skill.
 - **Tests:** `ui/server/test/mcp.test.ts` and `ui/server/test/desktop-extension.test.ts`. The second runs the extension over stdio, as Claude Desktop does. Both need `DATABASE_URL`; see `ui/server/test/harness.ts`.
 
 ## Later: module developers using the extension
