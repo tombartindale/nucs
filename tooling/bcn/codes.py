@@ -141,6 +141,7 @@ CODES: dict[str, tuple[str, str]] = {
     "XL_NOT_READY": ("error", "A topic is not ready to export for translation."),
     "XL_EXPORTED": ("info", "A topic was exported for translation."),
     "XL_NO_HANDOUT": ("warn", "A topic was exported without its slides-and-narration handout: its slides are not rendered for the current script."),
+    "XL_HANDOUT_OUTDATED": ("warn", "A topic was exported with a slides-and-narration handout older than its script, named as outdated."),
     "XL_IMPORTED": ("info", "A translated file was placed."),
     "XL_EXTRA_HEADINGS": ("error", "A translated additional document's headings do not match the English: one is missing, added, or at another level."),
     "XL_UNKNOWN_FILE": ("warn", "A returned file does not name a known topic."),

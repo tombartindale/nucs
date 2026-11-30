@@ -288,8 +288,13 @@ class TopicState:
         compose = self.step("compose", "en", [video, cues_csv, subs, *pngs, *self._bumper_infos("en")])
         package = self.step("package", "en", [src, video, srt, cues_csv, *pngs, subs, prog])
 
-        # A render from before render made the translator's handout has not made it yet.
-        if render.exists and render.ok and not self.f("build/handout.en.pdf", t.handout_pdf()).exists:
+        # A render from before render made the translator's handout has not made it yet; and one
+        # whose handout is older than the script is not current either, whatever render.json
+        # says (a render done on a runner before runners sent the handout back left the old
+        # one in place). Either way the translation export leaves the handout out, so status
+        # must call the render stale rather than show a handout the export will refuse.
+        handout = self.f("build/handout.en.pdf", t.handout_pdf())
+        if render.exists and render.ok and (not handout.exists or (handout.mtime or 0) < (src.mtime or 0)):
             render.inputs_newest = float("inf")
 
         # Hand-set boundaries and corrections are compared by value, not by review.json's mtime.

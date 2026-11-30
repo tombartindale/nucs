@@ -176,12 +176,22 @@ def _export(env: Envelope, target: Target) -> None:
             shutil.copyfile(t.subtitle_out("en", "srt"), srt)
             sent = [md, srt]
             # Context only, never returned: each slide as rendered, with what is said over it.
-            # Not a condition of sending (the subtitles can go before the slides are rendered),
-            # so a topic without a current one goes without, and says so.
+            # Not a condition of sending (the subtitles can go before the slides are rendered).
+            # One older than the script still goes, named as outdated so the translator knows
+            # the text may have moved on since; a topic with none at all goes without. Either
+            # way the export says so.
             if t.handout_pdf().is_file() and fsutil.is_fresh([t.handout_pdf()], [t.src("en")]):
                 handout = work / f"{t.id}.handout.en.pdf"
                 shutil.copyfile(t.handout_pdf(), handout)
                 sent.append(handout)
+            elif t.handout_pdf().is_file():
+                handout = work / f"{t.id}.outdated.handout.en.pdf"
+                shutil.copyfile(t.handout_pdf(), handout)
+                sent.append(handout)
+                _r.diagnostics.append(Diagnostic("XL_HANDOUT_OUTDATED", "The batch has this topic's slides-and-narration handout, "
+                                                 "but it is older than the script: it was rendered before the script last changed.",
+                                                 topic=t.id, file=handout.name,
+                                                 hint=f"Run bcn render {t.rel}, then export again to send a current one."))
             else:
                 _r.diagnostics.append(Diagnostic("XL_NO_HANDOUT", "The batch has no slides-and-narration handout for this topic: "
                                                  "its slides have not been rendered since the script last changed.",
@@ -213,7 +223,8 @@ def _export(env: Envelope, target: Target) -> None:
                       "The same goes for each additional document (KV7016-extra-case-study.md, "
                       "KV7016-U01-extra-notes.md): return it with .zh added before .md, every heading kept at the same level. "
                       "<topic_id>.handout.en.pdf is context only (each slide with what is said over it): "
-                      "it is not translated or returned. "
+                      "it is not translated or returned. A <topic_id>.outdated.handout.en.pdf was made before the "
+                      "script last changed: where it differs from <topic_id>.md and the SRT, those are right. "
                       "<topic_id>.images/ holds the images the slides show, named as topic.md refers to them "
                       "(assets/diagram.png is <topic_id>.images/diagram.png). Translate or remake each one that "
                       "has words in it, at the same size, and return it in <topic_id>.images/ under the same name; "

@@ -175,6 +175,27 @@ def test_export_includes_the_handout_when_the_slides_are_rendered(tree, capsys):
     assert not [d for d in env["diagnostics"] if d["code"] == "XL_NO_HANDOUT"]
 
 
+def test_export_sends_an_outdated_handout_under_its_own_name(tree, tmp_path, capsys):
+    """A handout older than the script still goes, named as outdated, with a warning; a batch
+    sent back whole with it inside is still fine on import."""
+    from .conftest import age
+    t = _subtitled(tree, capsys)
+    tid = "KV7015-U01-T01"
+    (t / "build/handout.en.pdf").write_bytes(b"%PDF-1.4 stand-in")
+    age(t / "build/handout.en.pdf", 120)  # topic.md was aged 30 s: the handout predates it
+    code, env = bcn(capsys, "translation", str(t), "--export")
+    assert code == 0, env["diagnostics"]
+    names = _batch_names(tree, env)
+    assert f"{tid}.outdated.handout.en.pdf" in names and f"{tid}.handout.en.pdf" not in names
+    codes = {d["code"] for d in env["diagnostics"]}
+    assert "XL_HANDOUT_OUTDATED" in codes and "XL_NO_HANDOUT" not in codes
+    with zipfile.ZipFile(tree / env["zip"]) as z:
+        assert "outdated.handout" in json.loads(z.read(f"{env['batch']}/manifest.json"))["return"]
+        z.extractall(tmp_path / "back")
+    code, env = bcn(capsys, "translation", str(t), "--import", str(tmp_path / "back"))
+    assert not [d for d in env["diagnostics"] if d["code"] == "XL_UNKNOWN_FILE" and "handout" in d["message"]]
+
+
 def test_import_ignores_a_returned_handout(tree, tmp_path, capsys):
     """A translator who sends the whole batch back, handout included, gets no warning for it."""
     t = _subtitled(tree, capsys)
@@ -387,3 +408,25 @@ def test_transfer_round_trips_extras_by_their_names(doc_only_module, tmp_path, c
     assert code == 0, env["diagnostics"]
     with zipfile.ZipFile(doc_only_module / env["zip"]) as z:
         assert "KV7015-U01-extra-notes.md" in z.namelist()
+
+
+def test_status_calls_a_render_stale_when_its_handout_is_older_than_the_script(tree, capsys):
+    """A render done on a runner before runners sent the handout back: render.json is current,
+    but the handout left in place predates the script. The export leaves that handout out, so
+    status must not show it as current."""
+    from .conftest import age
+    t = _subtitled(tree, capsys)
+    (t / "build/handout.en.pdf").write_bytes(b"%PDF-1.4 stand-in")
+    age(t / "build/handout.en.pdf", 120)          # older than topic.md (aged 30 s)
+    (t / "build/render.json").write_text(json.dumps({"ok": True, "command": "render", "results": []}))
+
+    def render_step():
+        code, env = bcn(capsys, "status", str(t))
+        return env["results"][0]["en"]["steps"]["render"], next(
+            a for a in env["results"][0]["artifacts"] if a["key"] == "build/handout.en.pdf")
+
+    step, row = render_step()
+    assert step["fresh"] is False and row["stale"] is True
+    (t / "build/handout.en.pdf").write_bytes(b"%PDF-1.4 re-rendered")   # now newer than topic.md
+    step, row = render_step()
+    assert step["fresh"] is True and row["stale"] is False
