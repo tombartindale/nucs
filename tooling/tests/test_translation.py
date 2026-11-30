@@ -327,3 +327,63 @@ def test_a_lone_image_finds_its_slide_image_by_name_and_status_shows_it(tree, tm
     code, env = bcn(capsys, "status", str(t))
     assert env["results"][0]["slide_images"] == [
         {"path": "assets/fig/diagram.png", "translated": True}, {"path": "assets/photo.png", "translated": False}]
+
+
+# -- additional documents: extra-<name>.md in a module or a unit, only ever translated ----------
+
+EXTRA = "# Case study\n\nSome text.\n\n## Background\n\nMore.\n\n```\n# not a heading\n```\n\n## Questions\n\n- One\n"
+
+
+def test_export_sends_module_and_unit_extras_and_import_places_them(doc_only_module, tmp_path, capsys):
+    mdir = doc_only_module / "KV7015"
+    (mdir / "U01").mkdir()
+    (mdir / "extra-case-study.md").write_text(EXTRA)
+    (mdir / "U01" / "extra-notes.md").write_text("# Notes\n\nText.\n")
+    (mdir / "extra-bad.name.md").write_text("# Not an extra: a dot in its name\n")
+    code, env = bcn(capsys, "translation", str(mdir), "--export")
+    assert code == 0, env["diagnostics"]
+    with zipfile.ZipFile(doc_only_module / env["zip"]) as z:
+        names = {n.split("/", 1)[1] for n in z.namelist()}
+        manifest = json.loads(z.read(f"{env['batch']}/manifest.json"))
+    assert {"KV7015-extra-case-study.md", "KV7015-U01-extra-notes.md"} <= names
+    assert not any("bad" in n for n in names)
+    assert {"KV7015/extra-case-study.md", "KV7015/U01/extra-notes.md"} <= set(manifest["documents"])
+    assert "extra-case-study" in manifest["return"]
+
+    # A unit-scoped export takes only that unit's extras.
+    code, env = bcn(capsys, "translation", str(mdir / "U01"), "--export")
+    with zipfile.ZipFile(doc_only_module / env["zip"]) as z:
+        assert {n.split("/", 1)[1] for n in z.namelist()} == {"KV7015-U01-extra-notes.md", "manifest.json"}
+
+    back = tmp_path / "back"
+    back.mkdir()
+    (back / "KV7015-extra-case-study.zh.md").write_text(EXTRA.replace("Case study", "案例研究"))
+    (back / "KV7015-U01-extra-notes.zh.md").write_text("# 笔记\n\n## 多余的标题\n")
+    code, env = bcn(capsys, "translation", str(mdir), "--import", str(back))
+    assert (mdir / "extra-case-study.zh.md").read_text().startswith("# 案例研究")
+    assert (mdir / "U01" / "extra-notes.zh.md").is_file(), "placed, though its headings are wrong"
+    assert {d["file"] for d in env["diagnostics"] if d["code"] == "XL_EXTRA_HEADINGS"} == {"KV7015/U01/extra-notes.zh.md"}
+    assert [x["code"] for x in env["return_to_translator"]] == ["XL_EXTRA_HEADINGS"]
+
+    code, env = bcn(capsys, "status", str(mdir))
+    assert env["summary"]["modules"]["KV7015"]["extras"] == [
+        {"path": "KV7015/extra-case-study.md", "translated": True},
+        {"path": "KV7015/U01/extra-notes.md", "translated": True}]
+
+
+def test_transfer_round_trips_extras_by_their_names(doc_only_module, tmp_path, capsys):
+    from bcn.sync import local_to_remote, remote_to_local
+    for local, remote in (("extra-case-study.md", "KV7015-extra-case-study.md"),
+                          ("extra-case-study.zh.md", "KV7015-extra-case-study.zh.md"),
+                          ("U01/extra-notes.md", "KV7015-U01-extra-notes.md"),
+                          ("U01/extra-notes.zh.md", "KV7015-U01-extra-notes.zh.md")):
+        assert local_to_remote("KV7015", local) == remote
+        assert remote_to_local("KV7015", remote) == local
+    assert remote_to_local("KV7015", "U01/extra-notes.md") == "U01/extra-notes.md"  # nested
+    mdir = doc_only_module / "KV7015"
+    (mdir / "U01").mkdir()
+    (mdir / "U01" / "extra-notes.md").write_text("# Notes\n")
+    code, env = bcn(capsys, "transfer", str(mdir / "U01"), "--export")
+    assert code == 0, env["diagnostics"]
+    with zipfile.ZipFile(doc_only_module / env["zip"]) as z:
+        assert "KV7015-U01-extra-notes.md" in z.namelist()

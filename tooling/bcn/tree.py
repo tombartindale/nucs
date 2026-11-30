@@ -19,6 +19,9 @@ from .envelope import Diagnostic, Fail
 MODULE_RE = re.compile(r"^[A-Z]{2}\d{4}$")
 UNIT_RE = re.compile(r"^U\d{2}$")
 TOPIC_RE = re.compile(r"^T\d{2}$")
+# An additional document in a module or unit folder: only ever translated (bcn translation),
+# never checked or delivered. Its translation is extra-<name>.zh.md beside it.
+EXTRA_DOC_RE = re.compile(r"^extra-[A-Za-z0-9_-]+\.md$")
 TOPIC_ID_RE = re.compile(r"^[A-Z]{2}\d{4}-U\d{2}-T\d{2}$")
 
 LANGS = ("en", "zh")

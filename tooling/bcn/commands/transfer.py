@@ -48,7 +48,7 @@ from ..markdown import parse
 from ..progress import CANCEL, Progress
 from ..runner import run_topics
 from ..sync import local_to_remote, remote_to_local
-from ..tree import MODULE_RE, TOPIC_RE, UNIT_RE, Target, is_noise
+from ..tree import EXTRA_DOC_RE, MODULE_RE, TOPIC_RE, UNIT_RE, Target, is_noise
 from ..tree import resolve as resolve_target
 from . import validate as validate_cmd
 
@@ -136,6 +136,9 @@ def _module_files(root: Path, module: str, unit: str | None) -> list[str]:
         for name in ("activity.md", "activity.zh.md"):
             if (unit_dir / name).is_file():
                 out.append(f"{unit_dir.name}/{name}")
+        # A unit's additional documents (extra-<name>.md) and their translations.
+        out.extend(f"{unit_dir.name}/{f.name}" for f in sorted(unit_dir.glob("extra-*.md"))
+                   if f.is_file() and (EXTRA_DOC_RE.match(f.name) or EXTRA_DOC_RE.match(f.name.replace(".zh.md", ".md"))))
     return out
 
 

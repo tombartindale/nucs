@@ -23,7 +23,7 @@ from ..markdown import parse
 from ..quiz import parse_quiz
 from ..media import probe
 from ..state import STAGES, TopicState, all_topics, module_context
-from ..tree import Target, Topic
+from ..tree import EXTRA_DOC_RE, Target, Topic
 from .docpdf import activity_pdf_path, assignment_pdf_path, reading_list_pdf_path
 from .qti import package_path
 from .project import status_of as project_status
@@ -228,9 +228,14 @@ def run(args: argparse.Namespace, env: Envelope, target: Target) -> None:
                               "warnings": sum(1 for d in mine if d.level == "warn"),
                               "quiz": _quiz(target.root, m, rel),
                               "pdf": _doc_pdf(target.root, m, rel)})
+        # Additional documents (extra-<name>.md, in the module or a unit): only ever translated,
+        # so all there is to show is whether the translation is in.
+        extras = [p.relative_to(mdir).as_posix() for p in sorted(mdir.glob("extra-*.md")) + sorted(mdir.glob("U[0-9][0-9]/extra-*.md"))
+                  if EXTRA_DOC_RE.match(p.name)]
         module_docs[m] = {
             "course_map": ctx.course_map.path.is_file(),
             "documents": documents,
+            "extras": [{"path": f"{m}/{rel}", "translated": (mdir / rel.replace(".md", ".zh.md")).is_file()} for rel in extras],
             "errors": sum(1 for d in diags if d.level == "error"),
             "title": module_title(ctx.course_map.path),
             "unit_titles": dict(ctx.course_map.units),

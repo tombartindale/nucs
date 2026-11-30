@@ -299,6 +299,13 @@ async function uploadPublishedReadingList(file: File | undefined) {
 
 // Assignment briefs and unit activities (quiz or task) — everything bcn docpdf prints,
 // i.e. every document except course-map.md/assets.md/reading-list.md.
+// Additional documents (extra-<name>.md in the module or a unit): only translated, never
+// checked or delivered, so all there is to show is whether each translation is in.
+const extras = computed(() => m.value?.extras ?? []);
+const extrasTranslated = computed(() => extras.value.filter((x) => x.translated).length);
+const zhPath = (path: string) => path.replace(/\.md$/, '.zh.md');
+const fileName = (path: string) => path.split('/').slice(1).join('-');
+
 const assessments = computed(() => (m.value?.documents || [])
   .filter((d) => /\/(assignment-\d+|activity)(?:\.zh)?\.md$/.test(d.path)));
 async function exportAssessmentPdfs() {
@@ -475,6 +482,26 @@ async function sendReminder() {
           <q-badge v-if="m.claude_project?.stale" color="warning" floating>!</q-badge>
           <q-tooltip>The instructions and templates for the module leader's Claude Project{{ m.claude_project?.stale ? ' (out of date)' : '' }}</q-tooltip>
         </q-btn>
+        <q-btn-dropdown v-if="extras.length" outline dense no-caps icon="description"
+          :label="`Additional documents · ${extrasTranslated} of ${extras.length} translated`">
+          <q-list dense style="min-width: 320px">
+            <template v-for="x in extras" :key="x.path">
+              <q-item-label header class="row items-center no-wrap q-gutter-x-xs">
+                <q-icon :name="x.translated ? 'check_circle' : 'radio_button_unchecked'" :color="x.translated ? 'positive' : 'grey-5'" size="16px" />
+                <span class="text-mono">{{ x.path.split('/').slice(1).join('/') }}</span>
+              </q-item-label>
+              <q-item clickable v-close-popup :href="fileUrl(x.path, null, `download=${module}-${fileName(x.path)}`)">
+                <q-item-section avatar><q-icon name="download" color="primary" /></q-item-section>
+                <q-item-section>Download English</q-item-section>
+              </q-item>
+              <q-item v-if="x.translated" clickable v-close-popup :href="fileUrl(zhPath(x.path), null, `download=${module}-${fileName(zhPath(x.path))}`)">
+                <q-item-section avatar><q-icon name="download" color="primary" /></q-item-section>
+                <q-item-section>Download Mandarin</q-item-section>
+              </q-item>
+            </template>
+          </q-list>
+          <q-tooltip max-width="320px">extra-&lt;name&gt;.md files in the module or its units. They go out with every translation export and come back as extra-&lt;name&gt;.zh.md.</q-tooltip>
+        </q-btn-dropdown>
         <q-btn outline dense no-caps label="Run QA on module" @click="beacon.runJob('qa', [module], {})" />
         <template v-if="moduleMap">
           <q-btn-dropdown v-if="moduleMap.exists" split outline dense no-caps label="Module map" :to="`/edit-doc/${moduleMap.path}`">

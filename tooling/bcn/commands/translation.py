@@ -11,7 +11,8 @@
           (no stripping) under the flat name bcn sync already knows for them
           (KV7016-assignment-1.md, KV7016-U01-activity.md) — ready the same
           way a module document is ready anywhere else: no error from bcn
-          validate's module-document checks.
+          validate's module-document checks. Additional documents (extra-<name>.md, in
+          a module or a unit) go too, always: they have no structure to check.
 --import  Take returned <topic_id>.zh.md / .zh.srt, <module>-assignment-N.zh.md and
           <module>-<unit>-activity.zh.md files from a folder or zip, place them
           as topic.zh.md/edit/master.zh.srt, assignment-N.zh.md and
@@ -41,7 +42,7 @@ from ..markdown import parse
 from ..runner import run_topics
 from ..state import TopicState, module_context, translation_export_reasons
 from ..sync import local_to_remote, remote_to_local
-from ..tree import TOPIC_ID_RE, Target, Topic, is_noise, topic_from_id
+from ..tree import EXTRA_DOC_RE, TOPIC_ID_RE, Target, Topic, is_noise, topic_from_id
 from . import subtitles as subtitles_cmd
 from . import transfer as transfer_cmd
 from . import validate as validate_cmd
@@ -60,7 +61,37 @@ def _returned_image(parts: tuple[str, ...]) -> tuple[str, str] | None:
     return None
 
 
-DOC_ZH_RE = re.compile(r"^([A-Z]{2}\d{4})-(?:assignment-\d+|U\d{2}-activity)\.zh\.md$")
+DOC_ZH_RE = re.compile(r"^([A-Z]{2}\d{4})-(?:assignment-\d+|U\d{2}-activity|(?:U\d{2}-)?extra-[A-Za-z0-9_-]+)\.zh\.md$")
+_HEADING = re.compile(r"^(#{1,6})\s+\S")
+_FENCE = re.compile(r"^\s*(```|~~~)")
+
+
+def _heading_levels(text: str) -> list[int]:
+    """The level of each markdown heading, in order, outside fenced code."""
+    out: list[int] = []
+    fenced = False
+    for line in text.splitlines():
+        if _FENCE.match(line):
+            fenced = not fenced
+        elif not fenced and (h := _HEADING.match(line)):
+            out.append(len(h.group(1)))
+    return out
+
+
+def check_extra(zh_path: Path, en_path: Path, rel: str) -> list[Diagnostic]:
+    """An additional document has no required structure, so a translation is only held to
+    the English's own: the same headings, at the same levels, in the same order."""
+    try:
+        zh, en = _heading_levels(zh_path.read_text(encoding="utf-8")), _heading_levels(en_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as e:
+        return [Diagnostic("XL_EXTRA_HEADINGS", f"{rel} could not be read as text: {e}.", file=rel, lang="zh", level="error")]
+    if zh == en:
+        return []
+    n = next((i for i, (a, b) in enumerate(zip(zh, en)) if a != b), min(len(zh), len(en)))
+    return [Diagnostic("XL_EXTRA_HEADINGS",
+                       f"{rel} has {len(zh)} headings and the English has {len(en)}; they stop matching at heading {n + 1}.",
+                       file=rel, lang="zh", level="error",
+                       hint="Keep every heading of the English, at the same level and in the same order; translate only the words.")]
 
 HELP = "export topics for translation, or import what comes back"
 
@@ -79,10 +110,12 @@ def _doc_scope(root: Path, module: str, unit: str | None) -> list[str]:
     names: list[str] = []
     if unit is None:
         names.extend(sorted(p.name for p in mdir.glob("assignment-*.md") if not p.name.endswith(".zh.md")))
+        names.extend(sorted(p.name for p in mdir.glob("extra-*.md") if EXTRA_DOC_RE.match(p.name)))
     unit_dirs = [mdir / unit] if unit else sorted(mdir.glob("U[0-9][0-9]"))
     for d in unit_dirs:
         if (d / "activity.md").is_file():
             names.append(f"{d.name}/activity.md")
+        names.extend(f"{d.name}/{p.name}" for p in sorted(d.glob("extra-*.md")) if EXTRA_DOC_RE.match(p.name))
     return names
 
 
@@ -177,6 +210,8 @@ def _export(env: Envelope, target: Target) -> None:
                       "For each assignment or activity document, return its name with .zh added before .md "
                       "(KV7016-assignment-1.md -> KV7016-assignment-1.zh.md): the same structure, translated — "
                       "a quiz keeps the same questions, in the same order, with the same correct answer(s). "
+                      "The same goes for each additional document (KV7016-extra-case-study.md, "
+                      "KV7016-U01-extra-notes.md): return it with .zh added before .md, every heading kept at the same level. "
                       "<topic_id>.handout.en.pdf is context only (each slide with what is said over it): "
                       "it is not translated or returned. "
                       "<topic_id>.images/ holds the images the slides show, named as topic.md refers to them "
@@ -411,7 +446,9 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
         docs_cfg = load(target.root, mdir)["documents"]
         cm = load_course_map(mdir, docs_cfg["course_map_headings"])
         path = mdir / local_rel
-        if local_rel.endswith("activity.zh.md"):
+        if PurePosixPath(local_rel).name.startswith("extra-"):
+            diags = check_extra(path, mdir / local_rel.replace(".zh.md", ".md"), rel)
+        elif local_rel.endswith("activity.zh.md"):
             u = local_rel.split("/")[0]
             diags = validate_activity(path, rel, docs_cfg["activity_headings"], cm.outcomes, module, u,
                                       docs_cfg["activity_types"], lang="zh", required_zh=docs_cfg["activity_headings_zh"])
