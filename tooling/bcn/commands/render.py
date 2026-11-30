@@ -30,7 +30,8 @@ def _yaml_str(s: str) -> str:
     return json.dumps(s, ensure_ascii=False)
 
 
-def marp_source(p: ParsedTopic, theme: Theme, lang: str, safe_right: float | None = None) -> str:
+def marp_source(p: ParsedTopic, theme: Theme, lang: str, safe_right: float | None = None,
+                topic: Topic | None = None) -> str:
     """Our front matter out, Marp's in, narration stripped, asset paths rebased.
 
     Marp directives never go in files humans edit; they are generated here.
@@ -65,6 +66,8 @@ def marp_source(p: ParsedTopic, theme: Theme, lang: str, safe_right: float | Non
             path = path[2:]
         if not path.startswith("assets/"):
             return m.group(0)
+        if topic is not None:  # a translated image, when the topic has one (Topic.asset)
+            path = topic.asset(path, lang).relative_to(topic.dir).as_posix()
         a, b = m.span(2)
         s = m.start()
         return m.group(0)[:a - s] + "../../" + path + m.group(0)[b - s:]
@@ -91,7 +94,7 @@ def render_topic(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, lang:
     theme = load_theme(t.root, resolve_theme_name(cfg, theme_flag))
     p = parse(src, src.name, t.id)
     n = len(p.slides)
-    assets = [t.dir / im.path for s in p.slides for im in s.images]
+    assets = [t.asset(im.path, lang) for s in p.slides for im in s.images]
     outputs = ([t.slides_dir(lang) / t.slide_name(i, lang) for i in range(1, n + 1)]
                + [t.slides_dir(lang, full_bleed=True) / t.slide_name(i, lang) for i in range(1, n + 1)]
                + [t.deck_pdf(lang)]
@@ -110,7 +113,7 @@ def render_topic(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, lang:
     work.mkdir(parents=True)
     try:
         deck_md = work / "deck.md"
-        deck_md.write_text(marp_source(p, theme, lang), encoding="utf-8")
+        deck_md.write_text(marp_source(p, theme, lang, topic=t), encoding="utf-8")
         env = {"CHROME_PATH": tl.chrome or ""}
         base = [tl.node or "node", tl.marp or "", "--no-config-file", "--theme-set", str(theme.dir), "--allow-local-files"]
         scale = theme.image_scale
@@ -200,7 +203,7 @@ def render_topic(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, lang:
         # newly overflow).
         tp.update(90, "rendering full-bleed slides")
         full_deck_md = work / "deck-full.md"
-        full_deck_md.write_text(marp_source(p, theme, lang, safe_right=1.0), encoding="utf-8")
+        full_deck_md.write_text(marp_source(p, theme, lang, safe_right=1.0, topic=t), encoding="utf-8")
         full_cmd = base + ["--images", "png"] + (["--image-scale", str(scale)] if scale else []) + ["-o", str(work / "deckfull.png"), str(full_deck_md)]
         code, out, err = run_proc(full_cmd, env=env, cwd=str(t.dir), timeout=600)
         if code != 0:

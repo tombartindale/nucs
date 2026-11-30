@@ -54,6 +54,8 @@ export type TopicStatus = Omit<GenTopic, 'en' | 'zh' | 'artifacts' | 'outcomes'>
   /** Progress ticked off by hand (bcn mark) before the editor's files arrive. Not stages. */
   marks: Partial<Record<TopicMark, { by: string; at: string }>>;
   en: LangState; zh: LangState; artifacts: StatusArtifact[];
+  /** The images the English slides show (assets/…), and whether each has a Mandarin version. */
+  slide_images: Array<{ path: string; translated: boolean }>;
 };
 /** A unit quiz (activity.md with type: quiz) and its QTI package from bcn qti. */
 export interface QuizInfo { questions: number; package: string; exists: boolean; stale: boolean | null }

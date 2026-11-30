@@ -6,6 +6,7 @@ import { computed, inject, ref } from 'vue';
 import type { JobSummary, RenderFlag } from '@beacon/shared';
 import { api, fileUrl } from '@/api';
 import { confirm } from '@/composables/confirm';
+import { imageName, imagesSummary, uploadTranslatedImages } from '@/composables/topicUpload';
 import { useBeacon } from '@/stores/beacon';
 import SlideLightbox from './SlideLightbox.vue';
 import { TOPIC } from './context';
@@ -65,6 +66,25 @@ function bumper(kind: 'intro' | 'outro') {
   });
 }
 const bumpers = computed(() => ({ intro: bumper('intro'), outro: bumper('outro') }));
+
+// The images the slides show, and which have a Mandarin version (assets/…/<name>.zh.<ext>,
+// drawn by the Mandarin render instead). Translated images are dropped here by the English
+// image's own file name; one with no words in it can simply stay English.
+const images = computed(() => t.status.value?.slide_images ?? []);
+const imagesTranslated = computed(() => images.value.filter((i) => i.translated).length);
+const placingImages = ref(false);
+async function placeImages(files: File[] | File | null) {
+  const list = files ? (Array.isArray(files) ? files : [files]) : [];
+  if (!list.length) return;
+  placingImages.value = true;
+  try {
+    const outcome = await uploadTranslatedImages(t.id, list, images.value, beacon, () => undefined, () => undefined);
+    await t.reload();
+    const { text, error } = imagesSummary(outcome);
+    beacon.toast(text, error);
+  } catch (e) { beacon.toast((e as Error).message, true); }
+  placingImages.value = false;
+}
 </script>
 
 <template>
@@ -77,6 +97,28 @@ const bumpers = computed(() => ({ intro: bumper('intro'), outro: bumper('outro')
         <template #prepend><q-icon name="translate" /></template>
       </q-file>
     </q-card-section>
+    <template v-if="images.length">
+      <q-separator />
+      <q-card-section class="q-pb-sm">
+        <div class="row items-center q-mb-xs">
+          <div class="text-subtitle2">Translated images</div>
+          <q-space />
+          <span class="text-caption text-grey-7">{{ imagesTranslated }} of {{ images.length }} translated</span>
+        </div>
+        <div class="images-list q-mb-sm">
+          <div v-for="i in images" :key="i.path" class="row items-center no-wrap gap-xs text-caption">
+            <q-icon :name="i.translated ? 'check_circle' : 'radio_button_unchecked'" :color="i.translated ? 'positive' : 'grey-5'" size="16px" />
+            <span class="text-mono ellipsis" :title="i.path">{{ imageName(i.path) }}</span>
+            <span v-if="!i.translated" class="text-grey-6">English</span>
+          </div>
+        </div>
+        <q-file :model-value="null" dense outlined multiple accept=".png,.jpg,.jpeg,.gif,.svg,.webp,image/*" :disable="placingImages"
+          :loading="placingImages" label="Upload translated images" hint="Name each file as the English image it replaces"
+          aria-label="Upload translated images" @update:model-value="placeImages">
+          <template #prepend><q-icon name="image" /></template>
+        </q-file>
+      </q-card-section>
+    </template>
     <q-separator />
     <q-card-section class="row items-center q-pb-sm">
       <div class="text-subtitle1 text-weight-medium">Slides</div>
@@ -121,3 +163,7 @@ const bumpers = computed(() => ({ intro: bumper('intro'), outro: bumper('outro')
     <SlideLightbox v-if="open !== null && render" v-model:index="open" v-model:safe-area="safeArea" :render="render" :stamp="t.stamp" />
   </q-card>
 </template>
+
+<style scoped>
+.images-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 2px 12px; }
+</style>

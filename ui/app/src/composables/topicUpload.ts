@@ -125,3 +125,51 @@ export async function uploadTopicFile(id: string, kind: UploadKind, file: File, 
   const job = kind === 'master' ? await uploadDirect(id, file, replace, onAbortable, onProgress) : null;
   return job ?? sendFile<JobSummary>(`/api/topic/${id}/media?kind=${kind}${replace ? '&replace=1' : ''}`, file, onAbortable, onProgress);
 }
+
+// -- translated slide images ---------------------------------------------------------------------
+
+/** The file name an image is matched by: the last part of its path (assets/fig/diagram.png -> diagram.png). */
+export const imageName = (path: string) => path.split('/').pop() ?? path;
+
+export interface ImagesOutcome { placed: string[]; same: string[]; unmatched: string[]; failed: string[] }
+
+/** Send translated slide images for a topic, one at a time, each by its own name: the server
+ *  places each beside the English image of that name as assets/…/<name>.zh.<ext>, which the
+ *  Mandarin render draws instead. `images` is the topic's slide images (status), so a file
+ *  whose name matches none is refused here, before anything is sent. */
+export async function uploadTranslatedImages(id: string, files: File[], images: Array<{ path: string }>,
+  beacon: { trackJob(j: JobSummary): void; awaitJob(id: number): Promise<{ state: string; envelopes?: unknown[] }> },
+  onAbortable: (a: Abortable) => void, onProgress: (done: number, total: number) => void): Promise<ImagesOutcome> {
+  const names = new Set(images.map((i) => imageName(i.path)));
+  const out: ImagesOutcome = { placed: [], same: [], unmatched: files.filter((f) => !names.has(f.name)).map((f) => f.name), failed: [] };
+  const todo = files.filter((f) => names.has(f.name));
+  for (const [i, f] of todo.entries()) {
+    onProgress(i, todo.length);
+    try {
+      const job = await sendFile<JobSummary>(`/api/topic/${id}/media?kind=zh_image&name=${encodeURIComponent(f.name)}`, f, onAbortable, () => undefined);
+      beacon.trackJob(job);
+      const done = await beacon.awaitJob(job.id);
+      const actions = (done.envelopes as Array<{ results?: Array<{ images?: Record<string, string> }> }> | undefined)
+        ?.flatMap((e) => e.results ?? []).flatMap((r) => Object.values(r.images ?? {})) ?? [];
+      if (actions.some((a) => a === 'placed' || a === 'replaced' || a === 'unchanged')) out.placed.push(f.name);
+      else if (actions.includes('same as English')) out.same.push(f.name);
+      else out.failed.push(f.name);
+    } catch (e) {
+      if ((e as Error).message === 'Upload cancelled.') throw e;
+      out.failed.push(f.name);
+    }
+  }
+  onProgress(todo.length, todo.length);
+  return out;
+}
+
+/** One line for a toast saying how an images upload went, and whether it went wrong. */
+export function imagesSummary(o: ImagesOutcome): { text: string; error: boolean } {
+  const parts = [
+    o.placed.length ? `${o.placed.length} translated image${o.placed.length === 1 ? '' : 's'} placed` : '',
+    o.same.length ? `${o.same.join(', ')} identical to the English (kept the English)` : '',
+    o.unmatched.length ? `${o.unmatched.join(', ')} not sent: no slide shows an image of that name` : '',
+    o.failed.length ? `${o.failed.join(', ')} could not be placed (see Jobs)` : '',
+  ].filter(Boolean);
+  return { text: `${parts.join('; ')}.`, error: o.unmatched.length + o.failed.length > 0 };
+}

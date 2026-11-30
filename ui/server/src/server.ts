@@ -812,10 +812,33 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
     master: { suffix: '', ext: 'mp4' }, en: { suffix: '', ext: 'srt' }, zh: { suffix: '.zh', ext: 'srt' },
     zh_md: { suffix: '.zh', ext: 'md' },
   };
+  const IMAGE_EXT = /^(png|jpe?g|gif|svg|webp)$/;
+  const IMAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
   f.post(`/api/topic/:id(${TOPIC})/media`, { bodyLimit: TRANSFER_UPLOAD_MAX }, async (req: Req, reply) => {
     const k = String(req.query.kind ?? '');
+    // A translated slide image keeps its own name: that is how it finds the English image it
+    // replaces (assets/fig/diagram.png <- diagram.png). It goes through the translation import
+    // as a returned batch of one, in <topic_id>.images/, and becomes assets/…/<name>.zh.<ext>.
+    if (k === 'zh_image') {
+      if ((req as Who).via) throw new Forbidden('Only subtitle files can be uploaded through Claude.');
+      const name = String(req.query.name ?? '');
+      if (!IMAGE_NAME.test(name) || !IMAGE_EXT.test(name.split('.').pop()!.toLowerCase())) {
+        throw new BadRequest('An image needs the same file name as the English one it replaces (a .png, .jpg, .gif, .svg or .webp).');
+      }
+      const n = Number(req.headers['content-length'] || 0);
+      if (!(n > 0) || n > TRANSFER_UPLOAD_MAX) throw new BadRequest('Upload is empty or too large.');
+      const id = req.params.id;
+      const incoming = join(app.root, 'transfer', 'incoming');
+      mkdirSync(incoming, { recursive: true });
+      const dir = mkdtempSync(join(incoming, `image-${stamp()}-`));  // several images can arrive in one second
+      mkdirSync(join(dir, `${id}.images`));
+      await pipeline(req.body as IncomingMessage, createWriteStream(join(dir, `${id}.images`, name)));
+      const job = await app.jobs.submit('translation', [app.targetRel(id)], { import: dir },
+        `translated image ${viaLabel(req, name)} · ${id}`, await jobBy(req));
+      return reply.code(202).send(job);
+    }
     const kind = Object.hasOwn(MEDIA_KINDS, k) ? MEDIA_KINDS[k] : undefined;
-    if (!kind) throw new BadRequest('kind must be master, en, zh or zh_md.');
+    if (!kind) throw new BadRequest('kind must be master, en, zh, zh_md or zh_image.');
     // Through Claude, subtitles only: video goes through the app.
     if ((req as Who).via && kind.ext !== 'srt') throw new Forbidden('Only subtitle files can be uploaded through Claude.');
     const n = Number(req.headers['content-length'] || 0);

@@ -2,7 +2,9 @@
 
 --export  For every topic in scope (all or nothing), put the English SRT (reviewed corrections
           applied), the narration-stripped slide markdown and, for context, the handout
-          (each rendered slide with its narration, from bcn render) in a batch folder
+          (each rendered slide with its narration, from bcn render), and the images its
+          slides show, to be translated or remade (from assets/, in a <topic_id>.images/
+          folder), in a batch folder
           and zip under translation/exports/, with a manifest, and record the
           export in each topic's translation.json. In-scope assignment-N.md and
           unit activity.md documents ride along in the same batch, raw text
@@ -13,7 +15,8 @@
 --import  Take returned <topic_id>.zh.md / .zh.srt, <module>-assignment-N.zh.md and
           <module>-<unit>-activity.zh.md files from a folder or zip, place them
           as topic.zh.md/edit/master.zh.srt, assignment-N.zh.md and
-          activity.zh.md, then run validate --lang zh (and subtitles --lang zh
+          activity.zh.md (and each translated image in <topic_id>.images/ beside its
+          English one as assets/<name>.zh.<ext>, which render --lang zh draws instead), then run validate --lang zh (and subtitles --lang zh
           for topics) across the batch and report every failure together, so
           they go back to the translator in one message. A translated quiz is
           checked for parity against the English too: same questions, same
@@ -28,7 +31,7 @@ import re
 import shutil
 import tempfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .. import fsutil
 from ..coursemap import load_course_map, validate_activity, validate_doc
@@ -38,10 +41,24 @@ from ..markdown import parse
 from ..runner import run_topics
 from ..state import TopicState, module_context, translation_export_reasons
 from ..sync import local_to_remote, remote_to_local
-from ..tree import Target, Topic, is_noise, topic_from_id
+from ..tree import TOPIC_ID_RE, Target, Topic, is_noise, topic_from_id
 from . import subtitles as subtitles_cmd
 from . import transfer as transfer_cmd
 from . import validate as validate_cmd
+
+IMAGES_SUFFIX = ".images"  # <topic_id>.images/: a topic's slide images, to translate or remake
+
+
+def _returned_image(parts: tuple[str, ...]) -> tuple[str, str] | None:
+    """(topic id, path under the topic's assets/) for a file inside a <topic_id>.images/ folder."""
+    for i, part in enumerate(parts[:-1]):
+        tid = part[: -len(IMAGES_SUFFIX)]
+        if part.endswith(IMAGES_SUFFIX) and TOPIC_ID_RE.fullmatch(tid):
+            rest = parts[i + 1:]
+            if all(x not in ("", ".", "..") for x in rest):
+                return tid, "/".join(rest)
+    return None
+
 
 DOC_ZH_RE = re.compile(r"^([A-Z]{2}\d{4})-(?:assignment-\d+|U\d{2}-activity)\.zh\.md$")
 
@@ -136,8 +153,15 @@ def _export(env: Envelope, target: Target) -> None:
                 _r.diagnostics.append(Diagnostic("XL_NO_HANDOUT", "The batch has no slides-and-narration handout for this topic: "
                                                  "its slides have not been rendered since the script last changed.",
                                                  topic=t.id, hint=f"Run bcn render {t.rel}, then export again to include it."))
+            # The pictures on the slides, under the names topic.md gives them (assets/ dropped),
+            # for the translator to translate or remake and send back under the same names.
+            for rel in t.slide_images():
+                dest = work / f"{t.id}{IMAGES_SUFFIX}" / rel.removeprefix("assets/")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(t.dir / rel, dest)
+                sent.append(dest)
             for f in sent:
-                files.append({"topic": t.id, "name": f.name, "bytes": f.stat().st_size, "sha256": sha256_file(f)})
+                files.append({"topic": t.id, "name": f.relative_to(work).as_posix(), "bytes": f.stat().st_size, "sha256": sha256_file(f)})
         for m, name, path, _r in doc_ready:
             remote_name = local_to_remote(m, name)
             dest = work / remote_name
@@ -154,7 +178,11 @@ def _export(env: Envelope, target: Target) -> None:
                       "(KV7016-assignment-1.md -> KV7016-assignment-1.zh.md): the same structure, translated — "
                       "a quiz keeps the same questions, in the same order, with the same correct answer(s). "
                       "<topic_id>.handout.en.pdf is context only (each slide with what is said over it): "
-                      "it is not translated or returned.",
+                      "it is not translated or returned. "
+                      "<topic_id>.images/ holds the images the slides show, named as topic.md refers to them "
+                      "(assets/diagram.png is <topic_id>.images/diagram.png). Translate or remake each one that "
+                      "has words in it, at the same size, and return it in <topic_id>.images/ under the same name; "
+                      "an image returned unchanged, or not returned, keeps the English.",
         }
         fsutil.write_json(work / "manifest.json", manifest)
         out_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -165,8 +193,9 @@ def _export(env: Envelope, target: Target) -> None:
     zpath = out_dir.with_suffix(".zip")
     with fsutil.atomic_path(zpath) as tmp:
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-            for f in sorted(out_dir.iterdir()):
-                z.write(f, f"{batch}/{f.name}")
+            for f in sorted(out_dir.rglob("*")):
+                if f.is_file():
+                    z.write(f, f"{batch}/{f.relative_to(out_dir).as_posix()}")
     for t, r in ready:
         rec = fsutil.read_json(t.translation_file) or {}
         rec.setdefault("exports", []).append({
@@ -210,6 +239,39 @@ def _set_lang_zh(data: bytes) -> tuple[bytes, bool]:
     return (bom + body[:m.start(2)] + new + body[m.end(2):]).encode("utf-8"), True
 
 
+def _place_images(t: Topic, r: TopicResult, returned: list[tuple[str, Path]]) -> dict[str, str]:
+    """Each returned image beside its English one as assets/<name>.zh.<ext> (Topic.asset), by
+    the name it was sent under. One identical to the English is the translator leaving it as
+    it was: nothing is written, and the slide keeps the English."""
+    actions: dict[str, str] = {}
+    by_name: dict[str, list[str]] = {}
+    for a in t.slide_images():
+        by_name.setdefault(PurePosixPath(a).name, []).append(a.removeprefix("assets/"))
+    for rel, f in sorted(returned):
+        # A lone file name (one image dropped on the Transfer page) finds its slide image by
+        # name, wherever under assets/ it lives, as long as only one has that name.
+        if "/" not in rel and not (t.dir / "assets" / rel).is_file() and len(by_name.get(rel, [])) == 1:
+            rel = by_name[rel][0]
+        en = t.dir / "assets" / rel
+        if not en.is_file():
+            r.diagnostics.append(Diagnostic("XL_UNKNOWN_FILE", f"{t.id}{IMAGES_SUFFIX}/{rel} is not an image this topic has; it was not placed.",
+                                            topic=t.id, lang="zh", level="warn",
+                                            hint="Return each image under the name it was sent with."))
+            continue
+        data = f.read_bytes()
+        dest = t.dir / Topic.lang_variant(f"assets/{rel}", "zh")
+        if data == en.read_bytes():
+            actions[rel] = "same as English"
+        elif dest.is_file() and dest.read_bytes() == data:
+            actions[rel] = "unchanged"
+        else:
+            actions[rel] = "replaced" if dest.exists() else "placed"
+            fsutil.write_bytes(dest, data)
+            r.diagnostics.append(Diagnostic("XL_IMPORTED", f"{actions[rel].capitalize()} {dest.relative_to(t.root)}.", topic=t.id, lang="zh",
+                                            file=str(dest.relative_to(t.dir))))
+    return actions
+
+
 def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace) -> None:
     src = Path(source).expanduser()
     if not src.exists():
@@ -221,6 +283,12 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
             with zipfile.ZipFile(src) as z:
                 for member in z.namelist():
                     name = Path(member).name
+                    image = _returned_image(Path(member).parts)
+                    if image and not member.endswith("/") and not is_noise(name):
+                        dest = tmp / f"{image[0]}{IMAGES_SUFFIX}" / image[1]  # kept in its folder, not flattened
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        dest.write_bytes(z.read(member))
+                        continue
                     if name and not member.endswith("/") and not is_noise(name) and "__MACOSX" not in member:
                         (tmp / name).write_bytes(z.read(member))
             base = tmp
@@ -230,8 +298,12 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
             raise Fail("USAGE", f"{source} must be a folder or a .zip.")
         found: dict[str, dict[str, Path]] = {}
         doc_found: dict[str, Path] = {}  # "<module>/<local_rel>" -> the returned .zh.md file
+        images_found: dict[str, list[tuple[str, Path]]] = {}  # topic id -> (path under assets/, file)
         for f in sorted(base.rglob("*")):
             if not f.is_file() or is_noise(f.name) or "__MACOSX" in f.parts:
+                continue
+            if image := _returned_image(f.relative_to(base).parts):
+                images_found.setdefault(image[0], []).append((image[1], f))
                 continue
             m = re.match(r"^([A-Z]{2}\d{4}-U\d{2}-T\d{2})\.zh\.(md|srt)$", f.name)
             if m:
@@ -250,7 +322,8 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
         in_scope = {t.id for t in target.topics}
         placed: list[Topic] = []
         results: dict[str, TopicResult] = {}
-        for tid, kinds in sorted(found.items()):
+        for tid in sorted(set(found) | set(images_found)):
+            kinds = found.get(tid, {})
             t = topic_from_id(target.root, tid)
             r = TopicResult(tid, t.rel)
             results[tid] = r
@@ -274,6 +347,7 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
                 note = " Its front matter said another language; lang was set to zh." if lang_fixed else ""
                 r.diagnostics.append(Diagnostic("XL_IMPORTED", f"{actions[kind].capitalize()} {dest.relative_to(t.root)}.{note}", topic=tid, lang="zh",
                                                 file=str(dest.relative_to(t.dir))))
+            images = _place_images(t, r, images_found.get(tid, []))
             # A return of just one file (re-sent slides, a single upload) is fine when the
             # other is already in place; only report what the topic still has none of.
             missing = {k for k in {"md", "srt"} - set(kinds) if not (t.src("zh") if k == "md" else t.srt("zh")).is_file()}
@@ -281,7 +355,10 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
                 r.diagnostics.append(Diagnostic("FS_MISSING", f"The return for {tid} has no {' or '.join('.zh.' + k for k in sorted(missing))} file.",
                                                 topic=tid, lang="zh"))
             r.extra["files"] = actions
-            placed.append(t)
+            if images:
+                r.extra["images"] = images
+            if kinds:  # images alone change what render --lang zh draws, not what validate checks
+                placed.append(t)
         placed_docs: list[tuple[str, str]] = []  # (module, local_rel), e.g. ("KV7015", "assignment-1.zh.md")
         doc_results: dict[str, TopicResult] = {}
         for key, f in sorted(doc_found.items()):
