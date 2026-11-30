@@ -172,6 +172,26 @@ Writing the slides
   They are the only record of where slides change, so place them deliberately.
 - Never write a slide that repeats the narration verbatim.
 
+Drawing diagrams
+When a slide is better as a diagram (a process, a structure, a comparison), draw a
+draft of it as SVG. It is translated by swapping its words, so how you draw the
+text matters more than how it looks:
+- Every word is real text in a <text> element. Never turn text into outlines or
+  paths, never use <foreignObject>, and never put words inside an embedded image.
+- One <text> element per label. A label on two lines is one <text> with a <tspan>
+  per line. Do not bold or colour one word in the middle of a label: give the
+  label one style.
+- Leave about a third spare width around every label, and do not size a box to
+  fit its English exactly. Chinese is often wider, and it is set in a different
+  font.
+- Labels are short: a few words, no sentences. The explanation belongs in the
+  narration.
+- Give the <svg> a viewBox and a width and height, 1200 by 600 or smaller, and
+  use font-size 24 or more at that size. Use a plain font-family such as
+  sans-serif.
+- Name it after its topic: {{module}}-U01-T01-<short-name>.svg, and put it on
+  the slide as ![a sentence describing the diagram](assets/{{module}}-U01-T01-<short-name>.svg).
+
 The unit's interactive element
 After the topics for a unit are drafted, produce its quiz or activity. Propose
 whichever genuinely fits the material rather than defaulting to a quiz.
@@ -273,6 +293,7 @@ producer can file it without renaming anything:
   {{module}}-assignment-1
   {{module}}-reading-list
   {{module}}-assets
+  {{module}}-U01-T01-<short-name>.svg   (each diagram, as SVG code)
 
 One artifact per document. A unit's eight topics are eight artifacts, not one.
 Update the existing artifact when they ask for a correction rather than creating
@@ -294,6 +315,7 @@ reformatted by hand, which defeats the point of producing it here.
 | Assignment brief | assignment-brief.md | Stage three |
 | Reading list | reading-list.md | Stage three, optional |
 | Asset requests | asset-requests.md | Running, through stage two |
+| Diagram | (none: see Drawing diagrams) | Any slide that is better as a diagram |
 
 The templates contain worked examples rather than blanks. Treat their content
 as an illustration of the level of detail expected, not as material to reuse:

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import re
 import shutil
+from pathlib import Path
 
-from .. import fsutil, tools
+from .. import diagram, fsutil, tools
 from ..config import Config, Theme, load_theme, resolve_theme_name
 from ..envelope import Diagnostic, Envelope, Fail, TopicResult
 from ..markdown import IMAGE_RE, ParsedTopic, parse
@@ -30,8 +32,98 @@ def _yaml_str(s: str) -> str:
     return json.dumps(s, ensure_ascii=False)
 
 
+FONT_MIME = {".otf": "font/otf", ".ttf": "font/ttf", ".woff": "font/woff", ".woff2": "font/woff2"}
+WIDE_DIAGRAM_TEXT = 1.15  # a translated diagram label this much wider than the English is flagged
+
+
+def _font_stack(theme: Theme, lang: str) -> str:
+    return ", ".join(f'"{f}"' if " " in f and f not in ("sans-serif", "serif") else f for f in theme.fonts[lang])
+
+
+_BOLD = re.compile(rb"""font-weight\s*[:=]\s*["']?\s*(?:bold|bolder|[6-9]00)""", re.I)
+
+
+def diagram_css(theme: Theme, lang: str, bold: bool = True) -> str | None:
+    """CSS that sets every piece of a diagram's text in the theme's font for lang, with the font
+    files embedded as data: URLs. A diagram is drawn as an <img>, which cannot see the page's
+    @font-face fonts or (on the server) any system Chinese font; fonts embedded in the SVG
+    itself it can use. None for English, whose diagrams keep the fonts they were drawn with,
+    or when the theme carries no font files for lang. bold=False leaves out the bold faces
+    (each Noto Sans SC face is about 8 MB) for a diagram that uses no bold."""
+    if lang == "en":
+        return None
+    faces = [f for f in theme.font_faces or [] if f["family"] in theme.fonts[lang] and (bold or int(f.get("weight", 400)) < 600)]
+    if not faces:
+        return None
+    rules = ""
+    for f in faces:
+        path = theme.dir / f["file"]
+        data = base64.b64encode(path.read_bytes()).decode("ascii")
+        mime = FONT_MIME.get(path.suffix.lower(), "application/octet-stream")
+        rules += f'@font-face {{ font-family: "{f["family"]}"; src: url("data:{mime};base64,{data}"); font-weight: {f.get("weight", 400)}; }} '
+    return rules + f"text, tspan, textPath {{ font-family: {_font_stack(theme, lang)} !important; }}"
+
+
+def prepare_diagrams(t: Topic, p: ParsedTopic, theme: Theme, lang: str, work: Path) -> dict[str, Path]:
+    """For each slide diagram with live text in this language's render (assets/x.zh.svg, or the
+    English where there is no translation), a copy in work/diagrams/ that carries the theme's
+    fonts (diagram_css). Keyed by the path topic.md gives (assets/x.svg)."""
+    out: dict[str, Path] = {}
+    css: dict[bool, str | None] = {}
+    for s in p.slides:
+        for im in s.images:
+            path = im.path
+            while path.startswith("./"):
+                path = path[2:]
+            if path in out or not path.startswith("assets/") or not path.lower().endswith(".svg"):
+                continue
+            src = t.asset(path, lang)
+            data = src.read_bytes() if src.is_file() else b""
+            if not diagram.has_text(data):
+                continue
+            bold = bool(_BOLD.search(data))
+            if bold not in css:
+                css[bold] = diagram_css(theme, lang, bold)
+            if css[bold] is None:
+                return {}
+            dest = work / "diagrams" / f"{len(out) + 1:02d}.svg"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(diagram.with_style(data, css[bold]))
+            out[path] = dest
+    return out
+
+
+def check_diagram_widths(t: Topic, r: TopicResult, tl, diagrams: dict[str, Path], lang: str) -> None:
+    """Warn for each translated label that came out much wider than its English (it may no
+    longer fit its box). Measured in the pinned Chrome, each diagram drawn as it renders."""
+    pairs = [(path, t.dir / path, styled) for path, styled in diagrams.items() if t.asset(path, lang) != t.dir / path]
+    if not pairs:
+        return
+    jobs = [str(f) for _, en, zh in pairs for f in (en, zh)]
+    code, out, err = run_proc([tl.node or "node", str(tools.NODE_DIR / "diagram.mjs"), *jobs],
+                              env={"CHROME_PATH": tl.chrome or ""}, cwd=str(tools.NODE_DIR), timeout=300)
+    lines = [ln for ln in out.strip().splitlines() if ln.startswith("[")]
+    if code != 0 or len(lines) != len(jobs):
+        r.diagnostics.append(Diagnostic("RENDER_DIAGRAM_TEXT_WIDE", "The translated diagrams' text could not be measured, so it "
+                                        "was not checked for fit.", level="info", topic=t.id, lang=lang, data={"stderr": err[-500:]}))
+        return
+    for i, (path, en, zh) in enumerate(pairs):
+        en_w, zh_w = json.loads(lines[2 * i]), json.loads(lines[2 * i + 1])
+        en_words, zh_words = diagram.strings(en.read_bytes()), diagram.strings(t.asset(path, lang).read_bytes())
+        for k, (a, b) in enumerate(zip(en_w, zh_w)):
+            if a > 0 and b > a * WIDE_DIAGRAM_TEXT and b - a > 4:
+                label = zh_words[k] if k < len(zh_words) else "?"
+                english = en_words[k] if k < len(en_words) else "?"
+                r.diagnostics.append(Diagnostic(
+                    "RENDER_DIAGRAM_TEXT_WIDE",
+                    f"{t.asset(path, lang).relative_to(t.dir)}: \"{label}\" is {round(100 * (b / a - 1))}% wider than "
+                    f"the English \"{english}\", so it may not fit its box.",
+                    level="warn", topic=t.id, lang=lang, file=str(t.asset(path, lang).relative_to(t.dir)),
+                    hint="Ask the translator for a shorter wording, or have the diagram redrawn with more room."))
+
+
 def marp_source(p: ParsedTopic, theme: Theme, lang: str, safe_right: float | None = None,
-                topic: Topic | None = None) -> str:
+                topic: Topic | None = None, diagrams: dict[str, Path] | None = None) -> str:
     """Our front matter out, Marp's in, narration stripped, asset paths rebased.
 
     Marp directives never go in files humans edit; they are generated here.
@@ -41,7 +133,7 @@ def marp_source(p: ParsedTopic, theme: Theme, lang: str, safe_right: float | Non
     full-bleed pass with safe_right=1.0 (reserve nothing), for every other arrangement, which
     doesn't confine the presenter to a fixed in-frame column.
     """
-    fonts = ", ".join(f'"{f}"' if " " in f and f not in ("sans-serif", "serif") else f for f in theme.fonts[lang])
+    fonts = _font_stack(theme, lang)
     size = theme.content_font_size.get(lang)
     faces = "".join(
         f"@font-face {{ font-family: \"{f['family']}\"; src: url(\"{(theme.dir / f['file']).as_uri()}\"); font-weight: {f.get('weight', 400)}; }} "
@@ -66,10 +158,12 @@ def marp_source(p: ParsedTopic, theme: Theme, lang: str, safe_right: float | Non
             path = path[2:]
         if not path.startswith("assets/"):
             return m.group(0)
-        if topic is not None:  # a translated image, when the topic has one (Topic.asset)
-            path = topic.asset(path, lang).relative_to(topic.dir).as_posix()
         a, b = m.span(2)
         s = m.start()
+        if diagrams and path in diagrams:  # the diagram's copy with the theme's fonts, beside deck.md
+            return m.group(0)[:a - s] + diagrams[path].parent.name + "/" + diagrams[path].name + m.group(0)[b - s:]
+        if topic is not None:  # a translated image, when the topic has one (Topic.asset)
+            path = topic.asset(path, lang).relative_to(topic.dir).as_posix()
         return m.group(0)[:a - s] + "../../" + path + m.group(0)[b - s:]
     body = IMAGE_RE.sub(rebase, body)
     fm = [
@@ -113,7 +207,8 @@ def render_topic(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, lang:
     work.mkdir(parents=True)
     try:
         deck_md = work / "deck.md"
-        deck_md.write_text(marp_source(p, theme, lang, topic=t), encoding="utf-8")
+        diagrams = prepare_diagrams(t, p, theme, lang, work)
+        deck_md.write_text(marp_source(p, theme, lang, topic=t, diagrams=diagrams), encoding="utf-8")
         env = {"CHROME_PATH": tl.chrome or ""}
         base = [tl.node or "node", tl.marp or "", "--no-config-file", "--theme-set", str(theme.dir), "--allow-local-files"]
         scale = theme.image_scale
@@ -179,6 +274,10 @@ def render_topic(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, lang:
                                             data=issue))
             flagged.append(s)
 
+        if diagrams:
+            tp.update(85, "checking the diagrams' text fits")
+            check_diagram_widths(t, r, tl, diagrams, lang)
+
         # Place outputs: every slide atomically, then remove any leftovers beyond the new count.
         dest = t.slides_dir(lang)
         dest.mkdir(parents=True, exist_ok=True)
@@ -203,7 +302,7 @@ def render_topic(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, lang:
         # newly overflow).
         tp.update(90, "rendering full-bleed slides")
         full_deck_md = work / "deck-full.md"
-        full_deck_md.write_text(marp_source(p, theme, lang, safe_right=1.0, topic=t), encoding="utf-8")
+        full_deck_md.write_text(marp_source(p, theme, lang, safe_right=1.0, topic=t, diagrams=diagrams), encoding="utf-8")
         full_cmd = base + ["--images", "png"] + (["--image-scale", str(scale)] if scale else []) + ["-o", str(work / "deckfull.png"), str(full_deck_md)]
         code, out, err = run_proc(full_cmd, env=env, cwd=str(t.dir), timeout=600)
         if code != 0:

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import coursemap, fsutil, reviewfile, runner, storage
+from . import coursemap, diagram, fsutil, reviewfile, runner, storage
 from .codes import SHEET_CODES
 from .config import Config, load, load_theme, resolve_theme_name
 from .envelope import Diagnostic, Fail
@@ -211,7 +211,10 @@ class TopicState:
             images = self.t.slide_images()
         except (OSError, UnicodeDecodeError):
             return []  # an unreadable topic.md: validate says why
-        return [{"path": rel, "translated": self.t.asset(rel, "zh") != self.t.dir / rel} for rel in images]
+        # "text": a diagram drawn as SVG with live text, whose words travel for translation
+        # (bcn translation's <topic_id>.diagrams.md) rather than the image itself.
+        return [{"path": rel, "translated": self.t.asset(rel, "zh") != self.t.dir / rel,
+                 "text": rel.lower().endswith(".svg") and diagram.has_text((self.t.dir / rel).read_bytes())} for rel in images]
 
     def compute(self) -> dict[str, Any]:
         t = self.t

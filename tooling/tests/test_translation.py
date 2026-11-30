@@ -337,7 +337,8 @@ def test_a_lone_image_finds_its_slide_image_by_name_and_status_shows_it(tree, tm
     (t / "topic.md").write_text(md.replace("# Slide 3 heading\n", "# Slide 3 heading\n\n![A photo](assets/photo.png)\n"))
     code, env = bcn(capsys, "status", str(t))
     assert env["results"][0]["slide_images"] == [
-        {"path": "assets/fig/diagram.png", "translated": False}, {"path": "assets/photo.png", "translated": False}]
+        {"path": "assets/fig/diagram.png", "translated": False, "text": False},
+        {"path": "assets/photo.png", "translated": False, "text": False}]
 
     drop = tmp_path / "drop" / "KV7015-U01-T01.images"
     drop.mkdir(parents=True)
@@ -347,7 +348,8 @@ def test_a_lone_image_finds_its_slide_image_by_name_and_status_shows_it(tree, tm
     assert (t / "assets/fig/diagram.zh.png").read_bytes() == _PNG + b"zh"
     code, env = bcn(capsys, "status", str(t))
     assert env["results"][0]["slide_images"] == [
-        {"path": "assets/fig/diagram.png", "translated": True}, {"path": "assets/photo.png", "translated": False}]
+        {"path": "assets/fig/diagram.png", "translated": True, "text": False},
+        {"path": "assets/photo.png", "translated": False, "text": False}]
 
 
 # -- additional documents: extra-<name>.md in a module or a unit, only ever translated ----------
@@ -430,3 +432,87 @@ def test_status_calls_a_render_stale_when_its_handout_is_older_than_the_script(t
     (t / "build/handout.en.pdf").write_bytes(b"%PDF-1.4 re-rendered")   # now newer than topic.md
     step, row = render_step()
     assert step["fresh"] is True and row["stale"] is False
+
+
+# -- diagrams: an SVG with live text travels as its words, numbered ------------------------------
+
+DIAGRAM = b'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">
+  <text x="10" y="20">Input data</text>
+  <text x="10" y="60"><tspan x="10">Hidden</tspan><tspan x="10" dy="12">layer</tspan></text>
+</svg>'''
+
+
+def _diagram_topic(tree, capsys):
+    from .conftest import topic_md
+    t = tree / "KV7015/U01/T01"
+    (t / "assets/fig").mkdir(parents=True)
+    (t / "assets/fig/pipeline.svg").write_bytes(DIAGRAM)
+    (t / "assets/outlined.svg").write_bytes(b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>')
+    md = topic_md().replace("- Point two\n", "- Point two\n\n![The pipeline](assets/fig/pipeline.svg)\n", 1)
+    (t / "topic.md").write_text(md.replace("# Slide 3 heading\n", "# Slide 3 heading\n\n![A logo](assets/outlined.svg)\n"))
+    return _subtitled(tree, capsys)
+
+
+def test_export_sends_a_diagrams_words_numbered(tree, capsys):
+    t = _diagram_topic(tree, capsys)
+    tid = "KV7015-U01-T01"
+    code, env = bcn(capsys, "translation", str(t), "--export")
+    assert code == 0, env["diagnostics"]
+    with zipfile.ZipFile(tree / env["zip"]) as z:
+        text = z.read(f"{env['batch']}/{tid}.diagrams.md").decode()
+        names = z.namelist()
+        manifest = json.loads(z.read(f"{env['batch']}/manifest.json"))
+    assert "## fig/pipeline.svg\n\n1. Input data\n2. Hidden\n3. layer\n" in text
+    assert "outlined" not in text, "no live text: it goes as an image instead"
+    assert f"{env['batch']}/{tid}.images/outlined.svg" in names and f"{env['batch']}/{tid}.images/fig/pipeline.svg" in names
+    assert any(d["code"] == "XL_DIAGRAM_NO_TEXT" and d["file"] == "assets/outlined.svg" for d in env["diagnostics"])
+    assert "diagrams.zh.md" in manifest["return"]
+
+
+def test_import_builds_the_mandarin_diagram_from_its_translated_words(tree, tmp_path, capsys):
+    from bcn.diagram import strings
+    t = _diagram_topic(tree, capsys)
+    tid = "KV7015-U01-T01"
+    code, env = bcn(capsys, "translation", str(t), "--export")
+    back = tmp_path / "back"
+    back.mkdir()
+    (back / f"{tid}.diagrams.zh.md").write_text(f"# {tid} — 图表文字\n\n## fig/pipeline.svg\n\n1. 输入数据\n2. 隐藏\n3. 层\n")
+    code, env = bcn(capsys, "translation", str(t), "--import", str(back))
+    zh = (t / "assets/fig/pipeline.zh.svg").read_bytes()
+    assert strings(zh) == ["输入数据", "隐藏", "层"]
+    assert env["results"][0]["images"] == {"fig/pipeline.svg": "placed"}
+    assert not env["return_to_translator"]
+    code, env = bcn(capsys, "status", str(t))
+    assert {"path": "assets/fig/pipeline.svg", "translated": True, "text": True} in env["results"][0]["slide_images"]
+    assert {"path": "assets/outlined.svg", "translated": False, "text": False} in env["results"][0]["slide_images"]
+
+
+@pytest.mark.parametrize("body,why", [
+    ("1. 输入数据\n2. 隐藏\n", "3 numbered lines"),
+    ("1. 输入数据\n3. 层\n2. 隐藏\n", "3 numbered lines"),
+    ("1. 输入数据\n2.\n3. 层\n", "line 2 is empty"),
+])
+def test_import_refuses_a_diagram_whose_lines_dont_match(tree, tmp_path, capsys, body, why):
+    t = _diagram_topic(tree, capsys)
+    tid = "KV7015-U01-T01"
+    bcn(capsys, "translation", str(t), "--export")
+    back = tmp_path / "back"
+    back.mkdir()
+    (back / f"{tid}.diagrams.zh.md").write_text(f"## fig/pipeline.svg\n\n{body}")
+    code, env = bcn(capsys, "translation", str(t), "--import", str(back))
+    assert not (t / "assets/fig/pipeline.zh.svg").exists()
+    sent_back = env["return_to_translator"]
+    assert [x["code"] for x in sent_back] == ["XL_DIAGRAM_PARITY"] and why in sent_back[0]["message"]
+
+
+def test_import_refuses_words_for_a_diagram_changed_since_it_was_sent(tree, tmp_path, capsys):
+    t = _diagram_topic(tree, capsys)
+    tid = "KV7015-U01-T01"
+    bcn(capsys, "translation", str(t), "--export")
+    (t / "assets/fig/pipeline.svg").write_bytes(DIAGRAM.replace(b"Input data", b"Raw input"))
+    back = tmp_path / "back"
+    back.mkdir()
+    (back / f"{tid}.diagrams.zh.md").write_text("## fig/pipeline.svg\n\n1. 输入数据\n2. 隐藏\n3. 层\n")
+    code, env = bcn(capsys, "translation", str(t), "--import", str(back))
+    assert not (t / "assets/fig/pipeline.zh.svg").exists()
+    assert [x["code"] for x in env["return_to_translator"]] == ["XL_DIAGRAM_CHANGED"]

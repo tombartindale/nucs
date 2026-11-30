@@ -13,7 +13,8 @@ type Env = BcnTranslationEnvelope & { return_to_translator?: Array<{ topic: stri
 // A loose file the translator sent back one at a time, under a name that doesn't match
 // <topic_id>.zh.md / .zh.srt — staged here so its real destination can be picked before
 // it's written to disk, instead of being silently ignored by bcn translation --import.
-interface PendingFile { id: number; file: File; topic: string | null; kind: 'md' | 'srt'; custom: boolean; customName: string }
+// kind 'diagrams': the translated words of a topic's slide diagrams (<topic_id>.diagrams.zh.md).
+interface PendingFile { id: number; file: File; topic: string | null; kind: 'md' | 'srt' | 'diagrams'; custom: boolean; customName: string }
 const beacon = useBeacon();
 const scope = ref('');
 const lists = shallowRef<TranslationListResponse>({ exports: [], returned: [] });
@@ -59,7 +60,7 @@ function addFiles(files: Iterable<File>) {
     if (f.name.toLowerCase().endsWith('.zip')) { void upload(f); continue; }
     pending.value.push({
       id: nextPendingId++, file: f, topic: null,
-      kind: f.name.toLowerCase().endsWith('.srt') ? 'srt' : 'md',
+      kind: f.name.toLowerCase().endsWith('.srt') ? 'srt' : f.name.toLowerCase().includes('.diagrams') ? 'diagrams' : 'md',
       custom: false, customName: f.name,
     });
   }
@@ -72,7 +73,9 @@ function onFileInput(e: Event) {
 }
 function removePending(id: number) { pending.value = pending.value.filter((p) => p.id !== id); }
 function targetName(p: PendingFile): string | null {
-  return p.custom ? (p.customName.trim() || null) : (p.topic ? `${p.topic}.zh.${p.kind}` : null);
+  if (p.custom) return p.customName.trim() || null;
+  if (!p.topic) return null;
+  return p.kind === 'diagrams' ? `${p.topic}.diagrams.zh.md` : `${p.topic}.zh.${p.kind}`;
 }
 const topicOptions = computed(() => [...(beacon.status?.results || [])]
   .map((r) => ({ label: r.title ? `${r.topic} — ${r.title}` : r.topic, value: r.topic }))
@@ -184,7 +187,7 @@ const copy = () => navigator.clipboard.writeText(message.value).then(() => beaco
                 <q-select v-model="p.topic" dense outlined emit-value map-options :options="topicOptions"
                   label="Topic" class="col-5" style="min-width: 160px" />
                 <q-btn-toggle v-model="p.kind" dense no-caps unelevated
-                  :options="[{ label: '.zh.md', value: 'md' }, { label: '.zh.srt', value: 'srt' }]" class="col-auto" />
+                  :options="[{ label: '.zh.md', value: 'md' }, { label: '.zh.srt', value: 'srt' }, { label: 'diagram text', value: 'diagrams' }]" class="col-auto" />
               </template>
               <q-input v-else v-model="p.customName" dense outlined label="Exact destination filename" class="col-8" />
               <q-space />
@@ -207,7 +210,8 @@ const copy = () => navigator.clipboard.writeText(message.value).then(() => beaco
           </q-list>
           <q-card-section v-else class="text-grey-7">Nothing returned yet.</q-card-section>
           <q-card-section class="text-caption text-grey-7">Expected names: &lt;topic_id&gt;.zh.md and &lt;topic_id&gt;.zh.srt, or
-            &lt;module&gt;-assignment-N.zh.md / &lt;module&gt;-&lt;unit&gt;-activity.zh.md for a returned assessment document.</q-card-section>
+            &lt;module&gt;-assignment-N.zh.md / &lt;module&gt;-&lt;unit&gt;-activity.zh.md for a returned assessment document,
+            and &lt;topic_id&gt;.diagrams.zh.md for the translated words of a topic's diagrams.</q-card-section>
         </q-card>
         <q-card v-if="lastImport?.env" flat bordered>
           <q-card-section class="row items-center gap-sm">
