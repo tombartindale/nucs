@@ -24,6 +24,10 @@ export interface BcnStatusEnvelope {
     has_dir?: boolean;
     hydration?: 'local' | 'cloud' | 'partial' | 'unknown';
     unreviewed_mistranscriptions?: number;
+    slide_images?: {
+      path?: string;
+      translated?: boolean;
+    }[];
     marks?: {
       filmed?: {
         by?: string;
@@ -222,13 +226,16 @@ export interface BcnStatusEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -410,13 +417,16 @@ export interface BcnShowEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -589,13 +599,16 @@ export interface BcnDiagnosticsEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -747,13 +760,16 @@ export interface BcnDiagnosticsEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -932,13 +948,16 @@ export interface BcnSyncEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -1122,13 +1141,16 @@ export interface BcnReviewEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -1304,13 +1326,16 @@ export interface BcnDoctorEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -1483,13 +1508,16 @@ export interface BcnCodesEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -1667,13 +1695,16 @@ export interface BcnIntakeEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -1851,13 +1882,16 @@ export interface BcnTranslationEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -2038,13 +2072,16 @@ export interface BcnTransferEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -2227,13 +2264,16 @@ export interface BcnEditEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -2412,13 +2452,16 @@ export interface BcnDoceditEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -2597,13 +2640,16 @@ export interface BcnValidateEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -2783,13 +2829,16 @@ export interface BcnRenderEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -2970,13 +3019,16 @@ export interface BcnCuesEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -3153,13 +3205,16 @@ export interface BcnSubtitlesEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -3336,13 +3391,16 @@ export interface BcnPackageEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -3516,13 +3574,16 @@ export interface BcnQaEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -3699,13 +3760,16 @@ export interface BcnAckEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -3882,13 +3946,16 @@ export interface BcnScriptEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -4072,13 +4139,16 @@ export interface BcnBumpersEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -4262,13 +4332,16 @@ export interface BcnComposeEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -4445,13 +4518,16 @@ export interface BcnQtiEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -4625,13 +4701,16 @@ export interface BcnCoursemapEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -4807,13 +4886,16 @@ export interface BcnReadinglistEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
@@ -4986,13 +5068,16 @@ export interface BcnThemecheckEnvelope {
       | 'USAGE'
       | 'XFER_EXISTS_DIFFERS'
       | 'XFER_NOTHING_TO_EXPORT'
+      | 'XFER_NO_HANDOUT'
       | 'XFER_OUT_OF_SCOPE'
       | 'XFER_UNCHANGED'
       | 'XFER_UNRECOGNIZED'
       | 'XFER_WRITTEN'
       | 'XL_EXPORTED'
+      | 'XL_EXTRA_HEADINGS'
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
+      | 'XL_NO_HANDOUT'
       | 'XL_UNKNOWN_FILE';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;

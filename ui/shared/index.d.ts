@@ -54,6 +54,8 @@ export type TopicStatus = Omit<GenTopic, 'en' | 'zh' | 'artifacts' | 'outcomes'>
   /** Progress ticked off by hand (bcn mark) before the editor's files arrive. Not stages. */
   marks: Partial<Record<TopicMark, { by: string; at: string }>>;
   en: LangState; zh: LangState; artifacts: StatusArtifact[];
+  /** The images the English slides show (assets/…), and whether each has a Mandarin version. */
+  slide_images: Array<{ path: string; translated: boolean }>;
 };
 /** A unit quiz (activity.md with type: quiz) and its QTI package from bcn qti. */
 export interface QuizInfo { questions: number; package: string; exists: boolean; stale: boolean | null }
@@ -66,7 +68,10 @@ export interface ModuleDocument {
 export interface ModuleSummary {
   topics: number; units: string[]; en: Record<string, number>; zh: Record<string, number>; complete: Record<Lang, number>;
   blocked: number; stale: number; cloud: number; diagnostics: Record<Level, number>; unreviewed: number;
-  course_map: boolean; documents: ModuleDocument[]; errors: number; title: string; unit_titles: Record<string, string>;
+  course_map: boolean; documents: ModuleDocument[];
+  /** Additional documents (extra-<name>.md in the module or a unit): only translated, never checked or delivered. */
+  extras?: Array<{ path: string; translated: boolean }>;
+  errors: number; title: string; unit_titles: Record<string, string>;
   /** The module's reading list (bcn readinglist), null if there's no course-map.md to build it from. */
   reading_list: DocPdfInfo | null;
   /** The module's Claude Project pack (bcn project). */

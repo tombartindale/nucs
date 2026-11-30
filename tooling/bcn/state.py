@@ -206,6 +206,13 @@ class TopicState:
             self.steps[k] = step
         return self.steps[k]
 
+    def _slide_images(self) -> list[dict[str, Any]]:
+        try:
+            images = self.t.slide_images()
+        except (OSError, UnicodeDecodeError):
+            return []  # an unreadable topic.md: validate says why
+        return [{"path": rel, "translated": self.t.asset(rel, "zh") != self.t.dir / rel} for rel in images]
+
     def compute(self) -> dict[str, Any]:
         t = self.t
         mt = self.ctx.course_map.find(t.unit, t.code)
@@ -237,6 +244,9 @@ class TopicState:
             "has_dir": has_dir,
             "hydration": self._hydration(),
             "unreviewed_mistranscriptions": unreviewed,
+            # The images the English slides show, and which have a Mandarin version beside them
+            # (assets/x.zh.png, from the translator), which render --lang zh draws instead.
+            "slide_images": self._slide_images() if has_dir else [],
             # Filmed / edited, ticked by hand before the files arrive; not stages (see reviewfile).
             "marks": reviewfile.load(t)["marks"] if review.exists else {},
             "en": en.to_json(),

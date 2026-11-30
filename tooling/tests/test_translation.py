@@ -223,3 +223,167 @@ def test_import_sets_lang_zh_in_the_front_matter(tree, tmp_path, capsys):
     assert _set_lang_zh(b"# no front matter\n") == (b"# no front matter\n", False)
     # Only the front matter: a `lang:` line in the body stays as written.
     assert _set_lang_zh(b"---\nlang: en\n---\nlang: en\n")[0] == b"---\nlang: zh\n---\nlang: en\n"
+
+
+_PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                     "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
+
+
+def test_export_includes_the_images_the_slides_show(tree, capsys):
+    """Each topic's slide images ride along for context, under the names topic.md gives them;
+    an asset no slide shows stays behind, and nothing goes twice."""
+    from .conftest import topic_md
+    t = tree / "KV7015/U01/T01"
+    (t / "assets/fig").mkdir(parents=True)
+    for name in ("fig/diagram.png", "photo.png", "unused.png"):
+        (t / "assets" / name).write_bytes(_PNG)
+    md = topic_md().replace("- Point two\n", "- Point two\n\n![A diagram](assets/fig/diagram.png)\n", 2)
+    md = md.replace("# Slide 4 heading\n", "# Slide 4 heading\n\n![A photo](./assets/photo.png)\n")
+    (t / "topic.md").write_text(md)
+    _subtitled(tree, capsys)
+    tid = "KV7015-U01-T01"
+    code, env = bcn(capsys, "translation", str(t), "--export")
+    assert code == 0, env["diagnostics"]
+    with zipfile.ZipFile(tree / env["zip"]) as z:
+        names = z.namelist()
+        manifest = json.loads(z.read(f"{env['batch']}/manifest.json"))
+        assert z.read(f"{env['batch']}/{tid}.images/fig/diagram.png") == _PNG
+    images = sorted(n.split("/", 1)[1] for n in names if ".images/" in n)
+    assert images == [f"{tid}.images/fig/diagram.png", f"{tid}.images/photo.png"]
+    assert {f["name"] for f in manifest["files"]} >= set(images)
+    assert ".images/" in manifest["return"]
+
+
+def test_import_places_translated_images_beside_the_english(tree, tmp_path, capsys):
+    """A returned image becomes assets/<name>.zh.<ext>, whether the batch comes back zipped or as a
+    folder; one sent back unchanged keeps the English, and an unknown name is reported, not placed."""
+    t = _subtitled(tree, capsys)
+    (t / "assets/fig").mkdir(parents=True)
+    (t / "assets/fig/diagram.png").write_bytes(_PNG)
+    (t / "assets/photo.png").write_bytes(_PNG)
+    zh = _PNG + b"translated"
+    zpath = tmp_path / "back.zip"
+    with zipfile.ZipFile(zpath, "w") as z:
+        z.writestr("batch/KV7015-U01-T01.images/fig/diagram.png", zh)
+        z.writestr("batch/KV7015-U01-T01.images/photo.png", _PNG)
+        z.writestr("batch/KV7015-U01-T01.images/new.png", zh)
+        z.writestr("batch/manifest.json", "{}")
+    code, env = bcn(capsys, "translation", str(t), "--import", str(zpath))
+    assert (t / "assets/fig/diagram.zh.png").read_bytes() == zh
+    assert not (t / "assets/photo.zh.png").exists(), "returned unchanged: the English stays"
+    assert not list(t.rglob("new*.png"))
+    r = env["results"][0]
+    assert r["images"] == {"fig/diagram.png": "placed", "photo.png": "same as English"}
+    unknown = [d for d in env["diagnostics"] if d["code"] == "XL_UNKNOWN_FILE"]
+    assert len(unknown) == 1 and "new.png" in unknown[0]["message"], "only the image the topic doesn't have"
+
+    back = tmp_path / "back"
+    (back / "KV7015-U01-T01.images/fig").mkdir(parents=True)
+    (back / "KV7015-U01-T01.images/fig/diagram.png").write_bytes(zh + b" v2")
+    code, env = bcn(capsys, "translation", str(t), "--import", str(back))
+    assert env["results"][0]["images"] == {"fig/diagram.png": "replaced"}
+    assert (t / "assets/fig/diagram.zh.png").read_bytes() == zh + b" v2"
+
+
+def test_mandarin_render_draws_the_translated_image(tree):
+    from bcn.commands.render import marp_source
+    from bcn.config import load_theme
+    from bcn.markdown import parse
+    from bcn.tree import Topic
+    from .conftest import topic_md
+    t = Topic(tree, "KV7015", "U01", "T01")
+    (t.dir / "assets").mkdir()
+    for name in ("a.png", "a.zh.png", "b.png"):
+        (t.dir / "assets" / name).write_bytes(_PNG)
+    md = topic_md(lang="zh", say=False).replace("- Point two\n", "- Point two\n\n![A](./assets/a.png)\n\n![B](assets/b.png)\n", 1)
+    t.src("zh").write_text(md)
+    assert t.asset("./assets/a.png", "zh") == t.dir / "assets/a.zh.png"
+    assert t.asset("assets/b.png", "zh") == t.dir / "assets/b.png", "no translation: the English"
+    assert t.asset("assets/a.png", "en") == t.dir / "assets/a.png"
+    deck = marp_source(parse(t.src("zh")), load_theme(tree, "default"), "zh", topic=t)
+    assert "](../../assets/a.zh.png)" in deck and "](../../assets/b.png)" in deck
+
+
+def test_a_lone_image_finds_its_slide_image_by_name_and_status_shows_it(tree, tmp_path, capsys):
+    """One image dropped on the Transfer page arrives as <topic_id>.images/<file name>: it finds
+    assets/fig/diagram.png by name, and status counts it translated."""
+    from .conftest import topic_md
+    t = tree / "KV7015/U01/T01"
+    (t / "assets/fig").mkdir(parents=True)
+    (t / "assets/fig/diagram.png").write_bytes(_PNG)
+    (t / "assets/photo.png").write_bytes(_PNG)
+    md = topic_md().replace("- Point two\n", "- Point two\n\n![A diagram](assets/fig/diagram.png)\n", 1)
+    (t / "topic.md").write_text(md.replace("# Slide 3 heading\n", "# Slide 3 heading\n\n![A photo](assets/photo.png)\n"))
+    code, env = bcn(capsys, "status", str(t))
+    assert env["results"][0]["slide_images"] == [
+        {"path": "assets/fig/diagram.png", "translated": False}, {"path": "assets/photo.png", "translated": False}]
+
+    drop = tmp_path / "drop" / "KV7015-U01-T01.images"
+    drop.mkdir(parents=True)
+    (drop / "diagram.png").write_bytes(_PNG + b"zh")
+    code, env = bcn(capsys, "translation", str(t), "--import", str(drop.parent))
+    assert env["results"][0]["images"] == {"fig/diagram.png": "placed"}
+    assert (t / "assets/fig/diagram.zh.png").read_bytes() == _PNG + b"zh"
+    code, env = bcn(capsys, "status", str(t))
+    assert env["results"][0]["slide_images"] == [
+        {"path": "assets/fig/diagram.png", "translated": True}, {"path": "assets/photo.png", "translated": False}]
+
+
+# -- additional documents: extra-<name>.md in a module or a unit, only ever translated ----------
+
+EXTRA = "# Case study\n\nSome text.\n\n## Background\n\nMore.\n\n```\n# not a heading\n```\n\n## Questions\n\n- One\n"
+
+
+def test_export_sends_module_and_unit_extras_and_import_places_them(doc_only_module, tmp_path, capsys):
+    mdir = doc_only_module / "KV7015"
+    (mdir / "U01").mkdir()
+    (mdir / "extra-case-study.md").write_text(EXTRA)
+    (mdir / "U01" / "extra-notes.md").write_text("# Notes\n\nText.\n")
+    (mdir / "extra-bad.name.md").write_text("# Not an extra: a dot in its name\n")
+    code, env = bcn(capsys, "translation", str(mdir), "--export")
+    assert code == 0, env["diagnostics"]
+    with zipfile.ZipFile(doc_only_module / env["zip"]) as z:
+        names = {n.split("/", 1)[1] for n in z.namelist()}
+        manifest = json.loads(z.read(f"{env['batch']}/manifest.json"))
+    assert {"KV7015-extra-case-study.md", "KV7015-U01-extra-notes.md"} <= names
+    assert not any("bad" in n for n in names)
+    assert {"KV7015/extra-case-study.md", "KV7015/U01/extra-notes.md"} <= set(manifest["documents"])
+    assert "extra-case-study" in manifest["return"]
+
+    # A unit-scoped export takes only that unit's extras.
+    code, env = bcn(capsys, "translation", str(mdir / "U01"), "--export")
+    with zipfile.ZipFile(doc_only_module / env["zip"]) as z:
+        assert {n.split("/", 1)[1] for n in z.namelist()} == {"KV7015-U01-extra-notes.md", "manifest.json"}
+
+    back = tmp_path / "back"
+    back.mkdir()
+    (back / "KV7015-extra-case-study.zh.md").write_text(EXTRA.replace("Case study", "案例研究"))
+    (back / "KV7015-U01-extra-notes.zh.md").write_text("# 笔记\n\n## 多余的标题\n")
+    code, env = bcn(capsys, "translation", str(mdir), "--import", str(back))
+    assert (mdir / "extra-case-study.zh.md").read_text().startswith("# 案例研究")
+    assert (mdir / "U01" / "extra-notes.zh.md").is_file(), "placed, though its headings are wrong"
+    assert {d["file"] for d in env["diagnostics"] if d["code"] == "XL_EXTRA_HEADINGS"} == {"KV7015/U01/extra-notes.zh.md"}
+    assert [x["code"] for x in env["return_to_translator"]] == ["XL_EXTRA_HEADINGS"]
+
+    code, env = bcn(capsys, "status", str(mdir))
+    assert env["summary"]["modules"]["KV7015"]["extras"] == [
+        {"path": "KV7015/extra-case-study.md", "translated": True},
+        {"path": "KV7015/U01/extra-notes.md", "translated": True}]
+
+
+def test_transfer_round_trips_extras_by_their_names(doc_only_module, tmp_path, capsys):
+    from bcn.sync import local_to_remote, remote_to_local
+    for local, remote in (("extra-case-study.md", "KV7015-extra-case-study.md"),
+                          ("extra-case-study.zh.md", "KV7015-extra-case-study.zh.md"),
+                          ("U01/extra-notes.md", "KV7015-U01-extra-notes.md"),
+                          ("U01/extra-notes.zh.md", "KV7015-U01-extra-notes.zh.md")):
+        assert local_to_remote("KV7015", local) == remote
+        assert remote_to_local("KV7015", remote) == local
+    assert remote_to_local("KV7015", "U01/extra-notes.md") == "U01/extra-notes.md"  # nested
+    mdir = doc_only_module / "KV7015"
+    (mdir / "U01").mkdir()
+    (mdir / "U01" / "extra-notes.md").write_text("# Notes\n")
+    code, env = bcn(capsys, "transfer", str(mdir / "U01"), "--export")
+    assert code == 0, env["diagnostics"]
+    with zipfile.ZipFile(doc_only_module / env["zip"]) as z:
+        assert "KV7015-U01-extra-notes.md" in z.namelist()

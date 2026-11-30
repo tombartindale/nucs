@@ -132,7 +132,7 @@ const copy = () => navigator.clipboard.writeText(message.value).then(() => beaco
 
 <template>
   <q-page padding class="page-max">
-    <PageHeader title="Translation" sub="Export sends the reviewed English SRT and narration-stripped slides. Import places the returned files and checks parity and timings across the batch." />
+    <PageHeader title="Translation" sub="Export sends the reviewed English SRT and narration-stripped slides, each topic's slides-and-narration PDF for context, and the images its slides show to translate or remake, plus any assignments, activities and additional documents (extra-<name>.md) in scope. Import places the returned files, translated images included, and checks parity and timings across the batch." />
     <div class="row q-col-gutter-md">
       <div class="col-12 col-md-6 q-gutter-y-md">
         <q-card flat bordered>

@@ -44,6 +44,12 @@ FLAT_RULES: list[tuple[str, str]] = [
     (r"(?:{m}-)?assignment-(?P<n>\d+)\.zh\.md", "assignment-{n}.zh.md"),
     (r"{m}-(?P<u>U\d\d)-activity\.md", "{u}/activity.md"),
     (r"{m}-(?P<u>U\d\d)-activity\.zh\.md", "{u}/activity.zh.md"),
+    # Additional documents, only ever translated: extra-<name>.md in a module
+    # or one of its units, and the translator's extra-<name>.zh.md beside it.
+    (r"(?:{m}-)?extra-(?P<x>[A-Za-z0-9_-]+)\.md", "extra-{x}.md"),
+    (r"(?:{m}-)?extra-(?P<x>[A-Za-z0-9_-]+)\.zh\.md", "extra-{x}.zh.md"),
+    (r"{m}-(?P<u>U\d\d)-extra-(?P<x>[A-Za-z0-9_-]+)\.md", "{u}/extra-{x}.md"),
+    (r"{m}-(?P<u>U\d\d)-extra-(?P<x>[A-Za-z0-9_-]+)\.zh\.md", "{u}/extra-{x}.zh.md"),
     (r"{m}-(?P<u>U\d\d)-(?P<t>T\d\d)\.md", "{u}/{t}/topic.md"),
     (r"{m}-(?P<u>U\d\d)-(?P<t>T\d\d)\.zh\.md", "{u}/{t}/topic.zh.md"),
     (r"{m}-(?P<u>U\d\d)-(?P<t>T\d\d)\.review\.json", "{u}/{t}/review.json"),
@@ -61,6 +67,8 @@ FLAT_RULES: list[tuple[str, str]] = [
 # The pipeline's own nested layout, if someone has used it in the shared folder.
 NESTED_RULES: list[tuple[str, str]] = [
     (r"(?P<u>U\d\d)/activity\.md", "{u}/activity.md"),
+    (r"(?P<u>U\d\d)/extra-(?P<x>[A-Za-z0-9_-]+)\.md", "{u}/extra-{x}.md"),
+    (r"(?P<u>U\d\d)/extra-(?P<x>[A-Za-z0-9_-]+)\.zh\.md", "{u}/extra-{x}.zh.md"),
     (r"(?P<u>U\d\d)/(?P<t>T\d\d)/(?P<f>topic\.md|topic\.zh\.md|review\.json)", "{u}/{t}/{f}"),
     (r"(?P<u>U\d\d)/(?P<t>T\d\d)/edit/(?P<f>master\.mp4|master\.srt|master\.zh\.srt)", "{u}/{t}/edit/{f}"),
     (r"(?P<u>U\d\d)/(?P<t>T\d\d)/assets/(?P<f>[^/]+)", "{u}/{t}/assets/{f}"),
@@ -80,6 +88,10 @@ PUSH_NAMES: list[tuple[str, str]] = [
     (r"assignment-(?P<n>\d+)\.zh\.md", "{m}-assignment-{n}.zh.md"),
     (r"(?P<u>U\d\d)/activity\.md", "{m}-{u}-activity.md"),
     (r"(?P<u>U\d\d)/activity\.zh\.md", "{m}-{u}-activity.zh.md"),
+    (r"extra-(?P<x>[A-Za-z0-9_-]+)\.md", "{m}-extra-{x}.md"),
+    (r"extra-(?P<x>[A-Za-z0-9_-]+)\.zh\.md", "{m}-extra-{x}.zh.md"),
+    (r"(?P<u>U\d\d)/extra-(?P<x>[A-Za-z0-9_-]+)\.md", "{m}-{u}-extra-{x}.md"),
+    (r"(?P<u>U\d\d)/extra-(?P<x>[A-Za-z0-9_-]+)\.zh\.md", "{m}-{u}-extra-{x}.zh.md"),
     (r"(?P<u>U\d\d)/(?P<t>T\d\d)/topic\.md", "{m}-{u}-{t}.md"),
     (r"(?P<u>U\d\d)/(?P<t>T\d\d)/topic\.zh\.md", "{m}-{u}-{t}.zh.md"),
     (r"(?P<u>U\d\d)/(?P<t>T\d\d)/review\.json", "{m}-{u}-{t}.review.json"),

@@ -12,13 +12,16 @@ import fnmatch
 import os
 import re
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .envelope import Diagnostic, Fail
 
 MODULE_RE = re.compile(r"^[A-Z]{2}\d{4}$")
 UNIT_RE = re.compile(r"^U\d{2}$")
 TOPIC_RE = re.compile(r"^T\d{2}$")
+# An additional document in a module or unit folder: only ever translated (bcn translation),
+# never checked or delivered. Its translation is extra-<name>.zh.md beside it.
+EXTRA_DOC_RE = re.compile(r"^extra-[A-Za-z0-9_-]+\.md$")
 TOPIC_ID_RE = re.compile(r"^[A-Z]{2}\d{4}-U\d{2}-T\d{2}$")
 
 LANGS = ("en", "zh")
@@ -132,6 +135,41 @@ class Topic:
 
     def deck_pdf(self, lang: str = "en") -> Path:
         return self.build / f"deck.{lang}.pdf"
+
+    @staticmethod
+    def lang_variant(rel: str, lang: str) -> str:
+        """An image's name in another language: assets/fig/x.png -> assets/fig/x.zh.png."""
+        p = PurePosixPath(rel)
+        return str(p.with_name(f"{p.stem}.{lang}{p.suffix}"))
+
+    def slide_images(self) -> list[str]:
+        """The assets/ files the English slides show, as paths relative to the topic
+        (assets/x.png), in slide order, each once. Anything outside assets/ (a URL, a path out
+        of the topic) or not on disk is left out."""
+        from .markdown import parse
+        if not self.src("en").is_file():
+            return []
+        out: list[str] = []
+        base = self.assets.resolve()
+        for s in parse(self.src("en"), "topic.md", self.id).slides:
+            for im in s.images:
+                path = im.path
+                while path.startswith("./"):  # validation accepts `./assets/x.png` too, as render does
+                    path = path[2:]
+                f = (self.dir / path).resolve()
+                if path.startswith("assets/") and f.is_relative_to(base) and f.is_file() and path not in out:
+                    out.append(path)
+        return out
+
+    def asset(self, rel: str, lang: str = "en") -> Path:
+        """The image a slide refers to as rel (assets/x.png), as shown in lang: its translated
+        version (assets/x.zh.png) when there is one, else the English. topic.zh.md refers to
+        the English name, so slide parity is unchanged; only what is drawn differs."""
+        while rel.startswith("./"):
+            rel = rel[2:]
+        if lang != "en" and (self.dir / self.lang_variant(rel, lang)).is_file():
+            return self.dir / self.lang_variant(rel, lang)
+        return self.dir / rel
 
     def handout_pdf(self) -> Path:
         """Each slide with the narration said over it (bcn render, English only): context for the translator."""
