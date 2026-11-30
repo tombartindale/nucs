@@ -51,6 +51,19 @@ const status = computed(() => {
 
 const qp = `path=${encodeURIComponent(props.path)}`;
 
+// A new assignment brief (Module page > Assignment briefs > Add) opens with the front matter
+// and the required sections (config's [documents] assignment_headings defaults, as in
+// authoring/templates/assignment-brief.md), so it starts from a shape validate accepts.
+const newBrief = /^assignment-(\d+)\.md$/.exec(docName);
+function briefSkeleton(n: string): string {
+  return `---\nmodule: ${module}\nassignment: ${n}\nlang: en\n---\n\n# Assignment ${n} — Title\n\n`
+    + '**What you are asked to do.** \n\n'
+    + '**What you submit.** \n\n'
+    + '**How it is judged.**\n\n| Criterion | Adequate | Strong |\n| --- | --- | --- |\n|  |  |  |\n\n'
+    + '**Outcomes addressed.** \n\n'
+    + '**Before attempting this.** \n';
+}
+
 async function check() {
   clearTimeout(checkTimer);
   const seq = ++checkSeq;
@@ -163,6 +176,8 @@ onMounted(async () => {
   if (recovered && recovered.text !== base.value.text && recovered.sha256 === base.value.sha256) {
     text.value = recovered.text;
     beacon.toast('Recovered your unsaved changes from before.');
+  } else if (!base.value.exists && newBrief) {
+    text.value = briefSkeleton(newBrief[1]);   // unsaved until Save: nothing is created by opening it
   } else {
     text.value = base.value.text;
   }

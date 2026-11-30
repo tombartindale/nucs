@@ -297,8 +297,6 @@ async function uploadPublishedReadingList(file: File | undefined) {
   }
 }
 
-// Assignment briefs and unit activities (quiz or task) — everything bcn docpdf prints,
-// i.e. every document except course-map.md/assets.md/reading-list.md.
 // Additional documents (extra-<name>.md in the module or a unit): only translated, never
 // checked or delivered, so all there is to show is whether each translation is in.
 const extras = computed(() => m.value?.extras ?? []);
@@ -306,6 +304,19 @@ const extrasTranslated = computed(() => extras.value.filter((x) => x.translated)
 const zhPath = (path: string) => path.replace(/\.md$/, '.zh.md');
 const fileName = (path: string) => path.split('/').slice(1).join('-');
 
+// Assignment briefs (assignment-N.md), English, in number order, each with its translation if
+// there is one; and the next free number, for adding one (the editor opens it pre-filled with
+// the required sections, and saving creates the file).
+const ASSIGNMENT_RE = /\/assignment-(\d+)\.md$/;
+const briefs = computed(() => (m.value?.documents || [])
+  .filter((d) => ASSIGNMENT_RE.test(d.path) && d.exists)
+  .map((d) => ({ ...d, n: Number(ASSIGNMENT_RE.exec(d.path)![1]),
+    zh: (m.value?.documents || []).find((z) => z.path === zhPath(d.path) && z.exists) ?? null }))
+  .sort((a, b) => a.n - b.n));
+const nextBrief = computed(() => `${props.module}/assignment-${Math.max(0, ...briefs.value.map((b) => b.n)) + 1}.md`);
+
+// Assignment briefs and unit activities (quiz or task) — everything bcn docpdf prints,
+// i.e. every document except course-map.md/assets.md/reading-list.md.
 const assessments = computed(() => (m.value?.documents || [])
   .filter((d) => /\/(assignment-\d+|activity)(?:\.zh)?\.md$/.test(d.path)));
 async function exportAssessmentPdfs() {
@@ -482,6 +493,42 @@ async function sendReminder() {
           <q-badge v-if="m.claude_project?.stale" color="warning" floating>!</q-badge>
           <q-tooltip>The instructions and templates for the module leader's Claude Project{{ m.claude_project?.stale ? ' (out of date)' : '' }}</q-tooltip>
         </q-btn>
+        <q-btn-dropdown outline dense no-caps icon="assignment"
+          :label="briefs.length ? `Assignment briefs · ${briefs.length}` : 'Assignment briefs'">
+          <q-list dense style="min-width: 300px">
+            <template v-for="b in briefs" :key="b.path">
+              <q-item-label header class="row items-center no-wrap q-gutter-x-sm">
+                <span>Assignment {{ b.n }}</span>
+                <q-badge v-if="b.errors" color="negative">{{ plural(b.errors, 'error') }}</q-badge>
+                <q-badge v-else-if="b.warnings" color="warning">{{ plural(b.warnings, 'warning') }}</q-badge>
+              </q-item-label>
+              <q-item clickable v-close-popup :to="`/edit-doc/${b.path}`">
+                <q-item-section avatar><q-icon name="edit" /></q-item-section>
+                <q-item-section>Edit</q-item-section>
+              </q-item>
+              <q-item clickable v-close-popup :to="`/doc/${b.path}`">
+                <q-item-section avatar><q-icon name="visibility" /></q-item-section>
+                <q-item-section>View</q-item-section>
+              </q-item>
+              <q-item clickable v-close-popup :href="fileUrl(b.path, null, `download=${module}-assignment-${b.n}.md`)">
+                <q-item-section avatar><q-icon name="download" color="primary" /></q-item-section>
+                <q-item-section>Download</q-item-section>
+              </q-item>
+              <q-item v-if="b.zh" clickable v-close-popup :to="`/edit-doc/${b.zh.path}`">
+                <q-item-section avatar><q-icon name="translate" /></q-item-section>
+                <q-item-section>Edit the Mandarin</q-item-section>
+              </q-item>
+            </template>
+            <q-separator v-if="briefs.length" />
+            <q-item clickable v-close-popup :to="`/edit-doc/${nextBrief}`">
+              <q-item-section avatar><q-icon name="add" color="primary" /></q-item-section>
+              <q-item-section>
+                <q-item-label>Add assignment brief</q-item-label>
+                <q-item-label caption>Opens {{ nextBrief.split('/')[1] }} with its required sections, ready to fill in</q-item-label>
+              </q-item-section>
+            </q-item>
+          </q-list>
+        </q-btn-dropdown>
         <q-btn-dropdown v-if="extras.length" outline dense no-caps icon="description"
           :label="`Additional documents · ${extrasTranslated} of ${extras.length} translated`">
           <q-list dense style="min-width: 320px">
