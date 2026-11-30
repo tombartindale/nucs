@@ -24,6 +24,7 @@ import { SESSION_COOKIE } from './auth.js';
 import { Backups } from './backups.js';
 import { BadRequest, BcnError, Forbidden } from './errors.js';
 import { buildIcs, type IcsEvent } from './ics.js';
+import { LOCAL, overlaps } from './jobs.js';
 import { INTERNAL_AS_HEADER, INTERNAL_HEADER, registerMcpRoutes } from './mcp.js';
 import { mimeType, withCharset } from './mime.js';
 import { MediaStore } from './media-store.js';
@@ -785,15 +786,20 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
     const src = app.safePath(String(data.source ?? ''));
     const incoming = app.safePath('transfer/incoming');
     if (!src.startsWith(incoming + sep)) throw new Forbidden();
-    // No explicit path: aim the job at just the part of the tree the files land in, so it
-    // only waits for jobs running there (--full is always the whole programme).
-    const target = data.path ? app.targetRel(String(data.path)) : data.full ? '.' : await app.importScope(src);
+    // Aim the job at the narrowest existing part of the tree the files land in (--full is
+    // always the whole programme), holding only what it writes there: the queue then makes it
+    // wait just for jobs on those topics. An explicit path refuses anything outside it, so it
+    // holds only the planned writes within that path.
+    const plan = data.full ? { scope: '.' } : await app.importScope(src);
+    const target = data.path ? app.targetRel(String(data.path)) : plan.scope;
+    const locks = plan.locks?.filter((l) => overlaps(l, target));
     const args: JobArgs = { import: src };
     if (data.dry_run) args.dry_run = true;
     if (data.full) args.full = true;
     if (data.init) args.init = true;
     if (data.replace) args.replace = true;
-    const job = await app.jobs.submit('transfer', [target], args, `transfer import · ${basename(src)}`, await app.operator());
+    const job = await app.jobs.submit('transfer', [target], args, `transfer import · ${basename(src)}`, await app.operator(),
+      LOCAL, locks?.length ? locks : undefined);
     return reply.code(202).send(job);
   });
 

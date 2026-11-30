@@ -17,6 +17,8 @@ import { Watcher } from './watcher.js';
 
 export const TOPIC_ID_RE = /^([A-Z]{2}\d{4})-(U\d{2})-(T\d{2})$/;
 const TARGET_RE = /^(\.|[A-Z]{2}\d{4}(\/U\d{2}(\/T\d{2})?)?)$/;
+/** A path an import holds: inside a module, no '.' or '..' segments (bcn transfer --plan's locks). */
+const LOCK_RE = /^[A-Z]{2}\d{4}(\/(?!\.\.?(\/|$))[A-Za-z0-9._-]+)+$/;
 const LEVEL_RE = [/^[A-Z]{2}\d{4}$/, /^U\d{2}$/, /^T\d{2}$/];
 /** A runner not heard from for this long no longer counts as online for 'auto' routing. */
 export const RUNNER_ONLINE_MS = 60_000;
@@ -187,12 +189,18 @@ export class App {
    *  bcn from the file names alone. An import job holds its whole target in the queue, so
    *  aiming it at '.' would make it wait for every running job in the programme; this keeps
    *  it to the part it actually touches. Falls back to '.' if bcn cannot tell. */
-  async importScope(source: string): Promise<string> {
+  async importScope(source: string): Promise<{ scope: string; locks?: string[] }> {
     try {
-      const env = await this.bcn.query<{ scope?: unknown }>('transfer', [this.root, '--import', source, '--plan']);
-      if (env.exit_code === 0 && typeof env.scope === 'string' && TARGET_RE.test(env.scope)) return env.scope;
+      const env = await this.bcn.query<{ scope?: unknown; locks?: unknown }>('transfer', [this.root, '--import', source, '--plan']);
+      if (env.exit_code === 0 && typeof env.scope === 'string' && TARGET_RE.test(env.scope)) {
+        // Exactly what it writes (the topics, even ones it creates, and any module or unit
+        // file), so it waits only for jobs on those: not for a compose on a sibling topic.
+        const locks = Array.isArray(env.locks) && env.locks.length && env.locks.every((l) => typeof l === 'string' && LOCK_RE.test(l))
+          ? env.locks as string[] : undefined;
+        return { scope: env.scope, locks };
+      }
     } catch { /* fall through to the whole programme */ }
-    return '.';
+    return { scope: '.' };
   }
 
   /** Submits a job from the browser, placed where the routing preference says (Prefs.routing).

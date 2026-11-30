@@ -389,6 +389,7 @@ def _import(env: Envelope, target: Target, source: str, dry_run: bool, full: boo
         raise Fail("FS_MISSING", f"{source} does not exist.")
     tmp = None
     touched_modules: set[str] = set()
+    touched_topics: set[str] = set()  # module/unit/topic of each file written into a topic
     single = src if src.is_file() and src.suffix.lower() in MEDIA_SUFFIXES else None
     try:
         if single is not None:
@@ -452,6 +453,7 @@ def _import(env: Envelope, target: Target, source: str, dry_run: bool, full: boo
                                 action, touched = _place(env, rel, f, str(target.root / inner), dry_run)
                                 if touched:
                                     touched_modules.add(module)
+                                    touched_topics.add(_lock_path(module, local))
                         else:
                             r.ok = False
                             r.extra["action"] = "unrecognized"
@@ -493,6 +495,7 @@ def _import(env: Envelope, target: Target, source: str, dry_run: bool, full: boo
                     action, touched = _place(env, rel, f, str(target.root / module / local_rel), dry_run, overwrite=replace)
                     if touched:
                         touched_modules.add(module)
+                        touched_topics.add(_lock_path(module, local_rel))
                     tp.update(100, action)
             prog.done()
     finally:
@@ -500,14 +503,14 @@ def _import(env: Envelope, target: Target, source: str, dry_run: bool, full: boo
             shutil.rmtree(tmp, ignore_errors=True)
 
     if touched_modules and not dry_run:
-        # Re-resolved (the import may have created topic folders) but kept within the
-        # target: the job queue only holds the target, so a topic outside it may be
-        # mid-write by another job, and validating it here would read a half-built topic.
+        # Re-resolved (the import may have created topic folders), and only the topics this
+        # import wrote: the job queue holds just those (plan_locks), so any other topic,
+        # even one under the same target, may be mid-write by another job.
         try:
             in_scope = resolve_target(str(target.path)).topics
         except Fail:
             in_scope = []
-        all_topics = [t for t in in_scope if t.module in touched_modules]
+        all_topics = [t for t in in_scope if t.rel in touched_topics]
         if all_topics:
             sub = Target(target.root, target.path, target.level, target.rel, sorted(touched_modules), all_topics, [])
             step_env = Envelope("validate", target.rel, target.root)
@@ -529,22 +532,49 @@ def _source_names(src: Path) -> list[str]:
     raise Fail("USAGE", f"{src} must be a folder, a .zip, or a single .mp4/.srt file.")
 
 
-def plan_scope(root: Path, source: str) -> str:
-    """The narrowest existing module/unit/topic directory every placeable file in `source`
-    lands under, relative to the root ("." if they span modules, or none would be placed).
-    Files that would never be placed (unrecognised names, --full extras) do not count, so
-    a stray README in the zip does not widen the scope to the whole programme."""
+def _lock_path(module: str, local_rel: str) -> str:
+    """What an import writing local_rel (relative to module) holds in the job queue: the
+    topic directory for a file inside a topic, else the file's own path (course-map.md,
+    a unit's activity.md), which overlaps nothing but itself and what contains it."""
+    parts = local_rel.split("/")
+    if len(parts) >= 3 and UNIT_RE.fullmatch(parts[0]) and TOPIC_RE.fullmatch(parts[1]):
+        return "/".join([module, *parts[:2]])
+    return f"{module}/{local_rel}"
+
+
+def _placeable(source: str) -> list[tuple[str, str]]:
+    """(module, path relative to the module) for each file an import of `source` would place,
+    from the file names alone. --full extras and unrecognised names are left out: they are
+    never written by a non-full import."""
     src = Path(source).expanduser()
     if not src.exists():
         raise Fail("FS_MISSING", f"{source} does not exist.")
-    common: list[str] | None = None
+    out: list[tuple[str, str]] = []
     for rel in _source_names(src):
         if rel == "manifest.json" or rel.startswith(FULL_STATE_PREFIX) or rel == FULL_PROGRAMME_TOML or rel.startswith(FULL_THEME_PREFIX):
             continue
         module, inner = _module_of(rel)
         local_rel = remote_to_local(module, inner) if module else None
-        if not module or not local_rel:
-            continue
+        if module and local_rel:
+            out.append((module, local_rel))
+    return out
+
+
+def plan_locks(source: str) -> list[str]:
+    """Exactly what an import of `source` writes, for the job queue to hold instead of the
+    whole target: each topic it writes into (even one it is about to create) and each module-
+    or unit-level file. Another job only has to wait if it runs on one of these."""
+    locks = sorted({_lock_path(m, r) for m, r in _placeable(source)})
+    return [x for x in locks if not any(x.startswith(y + "/") for y in locks)]
+
+
+def plan_scope(root: Path, source: str) -> str:
+    """The narrowest existing module/unit/topic directory every placeable file in `source`
+    lands under, relative to the root ("." if they span modules, or none would be placed).
+    Files that would never be placed (unrecognised names, --full extras) do not count, so
+    a stray README in the zip does not widen the scope to the whole programme."""
+    common: list[str] | None = None
+    for module, local_rel in _placeable(source):
         # The file's own directory, as far down as it is a real unit/topic level.
         dirs = [module]
         for part, level_re in zip(local_rel.split("/")[:-1], (UNIT_RE, TOPIC_RE)):
@@ -572,6 +602,7 @@ def run(args: argparse.Namespace, env: Envelope, target: Target) -> None:
         if args.export or args.full:
             raise Fail("USAGE", "--plan only makes sense with --import (and not --full, which is always the whole programme).")
         env.extra["scope"] = plan_scope(target.root, args.source)
+        env.extra["locks"] = plan_locks(args.source)
         return
     if args.export:
         _export(env, target, args.media, args.nested, args.full, args.slides, args.handouts)
