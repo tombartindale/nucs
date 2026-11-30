@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App, runnerTakes } from '../src/app.js';
-import { claimNext, reapExpiredLeases } from '../src/dispatch.js';
+import { LOCAL } from '../src/jobs.js';
+import { claimNext, finishJob, reapExpiredLeases } from '../src/dispatch.js';
 import { now } from '../src/util.js';
 import { REPO } from './harness.js';
 
@@ -104,6 +105,62 @@ describe('claiming', () => {
     const [x, y] = await Promise.all([remote('r1'), claimNext(app.db, { pool: 'local', id: 'w1' })]);
     expect([x?.id, y?.id].filter(Boolean)).toHaveLength(1);
     expect([a.id, b.id]).toContain((x ?? y)!.id);
+  });
+
+  it('a runner holds off a topic a local job is waiting for, so an import is not starved', async () => {
+    const running = await app.jobs.submit('compose', ['KV7015/U01/T01'], {}, 'a', 't', { pool: 'remote', requires: [] });
+    expect((await remote('r1'))?.id).toBe(running.id);
+    const next = await app.jobs.submit('compose', ['KV7015/U01/T02'], {}, 'b', 't', { pool: 'remote', requires: [] });
+    const elsewhere = await app.jobs.submit('compose', ['KV7016/U01/T01'], {}, 'c', 't', { pool: 'remote', requires: [] });
+    const importJob = await app.jobs.submit('transfer', ['KV7015'], {}, 'import', 't');
+    expect(await claimNext(app.db, { pool: 'local', id: 'w1' })).toBeUndefined();  // T01 is still running
+    expect((await remote('r2'))?.id).toBe(elsewhere.id);  // not KV7015/U01/T02: the import is waiting for KV7015
+    expect(await remote('r3')).toBeUndefined();
+
+    const woke = new Promise<void>((resolve) => {
+      const off = app.bus.subscribe((ev) => { if (ev.type === 'job-wake') { off(); resolve(); } });
+    });
+    await finishJob(app.db, app.bus, running.id, { state: 'done', exitCode: 0, durationMs: 1, envelopes: [], log: [] });
+    await woke;
+    expect((await claimNext(app.db, { pool: 'local', id: 'w1' }))?.id).toBe(importJob.id);
+    expect(await remote('r3')).toBeUndefined();  // the import is running on KV7015 now
+    await finishJob(app.db, app.bus, importJob.id, { state: 'done', exitCode: 0, durationMs: 1, envelopes: [], log: [] });
+    expect((await remote('r3'))?.id).toBe(next.id);
+  });
+
+  it('an import holds only the topics it writes, not the unit it runs on', async () => {
+    const compose = await app.jobs.submit('compose', ['KV7015/U01/T01'], {}, 'a', 't', { pool: 'remote', requires: [] });
+    expect((await remote('r1'))?.id).toBe(compose.id);
+    const newTopics = await app.jobs.submit('transfer', ['KV7015/U01'], { import: 'x.zip' }, 'import', 't', LOCAL,
+      ['KV7015/U01/T07', 'KV7015/U01/T08']);
+    const rewrite = await app.jobs.submit('transfer', ['KV7015/U01'], { import: 'y.zip' }, 'import', 't', LOCAL,
+      ['KV7015/U01/T01']);
+    expect((await claimNext(app.db, { pool: 'local', id: 'w1' }))?.id).toBe(newTopics.id);  // alongside the compose
+    expect(await claimNext(app.db, { pool: 'local', id: 'w1' })).toBeUndefined();  // T01 is being composed
+    const t07 = await app.jobs.submit('render', ['KV7015/U01/T07'], {}, 'r', 't');
+    expect(await claimNext(app.db, { pool: 'local', id: 'w1' })).toBeUndefined();  // the import is writing T07
+    await finishJob(app.db, app.bus, compose.id, { state: 'done', exitCode: 0, durationMs: 1, envelopes: [], log: [] });
+    expect((await claimNext(app.db, { pool: 'local', id: 'w1' }))?.id).toBe(rewrite.id);
+    expect(t07.id).toBeGreaterThan(0);
+  });
+
+  it('exports and check-only imports hold nothing: they never wait, and nothing waits for them', async () => {
+    const whole = await app.jobs.submit('compose', ['KV7015/U01/T01'], {}, 'a', 't', { pool: 'remote', requires: [] });
+    await remote('r1');
+    const blocker = await app.jobs.submit('validate', ['.'], {}, 'v', 't');
+    await claimNext(app.db, { pool: 'local', id: 'w1' }).then((r) => expect(r).toBeUndefined());  // '.' waits for the compose
+    await app.db.pool.query("UPDATE jobs SET state='cancelled' WHERE id=$1", [blocker.id]);
+    const ids: number[] = [];
+    for (const [command, args] of [['transfer', { export: true }], ['translation', { export: true }],
+      ['transfer', { import: 'x.zip', dry_run: true }], ['intake', { from: 'x.md', dry_run: true }]] as const) {
+      ids.push((await app.jobs.submit(command, ['.'], args, command, 't')).id);
+    }
+    const claimed: number[] = [];
+    for (let row; (row = await claimNext(app.db, { pool: 'local', id: 'w1' }));) claimed.push(row.id);
+    expect(claimed).toEqual(ids);  // every one runs at once, beside the compose and each other
+    const next = await app.jobs.submit('compose', ['KV7015/U01/T02'], {}, 'b', 't', { pool: 'remote', requires: [] });
+    expect((await remote('r2'))?.id).toBe(next.id);
+    expect(whole.id).toBeGreaterThan(0);
   });
 
   it('a lapsed lease interrupts a job that started, and re-queues one that never reported', async () => {
