@@ -17,7 +17,7 @@ import extractZip from 'extract-zip';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import type {
   BcnDiagnosticsEnvelope, BcnDoceditEnvelope, BcnEditEnvelope, BcnReviewEnvelope, BcnStatusEnvelope, BcnSyncEnvelope, BcnThemecheckEnvelope,
-  BootResponse, JobArgs, ModuleNotesRequest, QaCommentRequest, QaItemResponse, QaListResponse, QaResolveRequest, QaStatusRequest, ModulePlanRemindResponse, ModulePlanRequest, ModulePlanResponse, PlansSummaryResponse, ShowEnvelope, TranslationItem, UnitPlanRequest,
+  BootResponse, JobArgs, ModuleNotesRequest, QaCommentRequest, QaItemResponse, QaListResponse, QaResolveRequest, QaStatusRequest, ModulePlanRemindResponse, ModulePlanRequest, ModulePlanResponse, PlansSummaryResponse, ShowEnvelope, UnitPlanRequest,
 } from '@beacon/shared';
 import type { App } from './app.js';
 import { SESSION_COOKIE } from './auth.js';
@@ -733,80 +733,26 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
     return reply.code(201).send({ path: file });
   });
 
-  // -- translation ----------------------------------------------------------------------------
-  f.get('/api/translation', async () => {
-    const base = join(app.root, 'translation');
-    const listing = (sub: string): TranslationItem[] => {
-      const d = join(base, sub);
-      if (!existsSync(d) || !statSync(d).isDirectory()) return [];
-      return readdirSync(d).filter((n) => !n.startsWith('.')).sort().reverse().map((name) => {
-        const p = join(d, name);
-        const st = statSync(p);
-        return { name, path: relative(app.root, p), kind: st.isFile() ? 'zip' : 'folder', bytes: st.isFile() ? st.size : null,
-          mtime: now(st.mtime) };
-      });
-    };
-    return { exports: listing('exports'), returned: listing('returned') };
-  });
-
-  f.post('/api/translation/upload', async (req: Req, reply) => {
-    const name = (req.query.name ?? 'returned.zip').replace(/[^A-Za-z0-9._-]/g, '_');
-    // A loose file (a mis-named .md/.srt the translator sent individually) is renamed by the
-    // browser first, then uploaded into a shared batch subfolder so several of them land
-    // together as one importable folder. Without a batch, only a .zip is accepted, as before.
-    const batch = req.query.batch ? req.query.batch.replace(/[^A-Za-z0-9._-]/g, '_') : null;
+  // -- transfer: one screen for every export and import ---------------------------------------
+  // An export runs through the generic /api/jobs endpoint (beacon.runJob('transfer', [scope],
+  // { export: true, include, preset })) and the browser downloads the zip the job names; there
+  // is no list of past exports (bcn prunes them). Upload and import need their own routes.
+  f.post('/api/transfer/upload', { bodyLimit: TRANSFER_UPLOAD_MAX }, async (req: Req, reply) => {
+    const name = (req.query.name ?? 'batch.zip').replace(/[^A-Za-z0-9._-]/g, '_');
+    // Loose files (a translator's .zh.md sent one at a time, renamed in the browser if need be)
+    // go into a shared batch folder, imported together as one; without a batch, only a .zip.
+    const batch = req.query.batch ? String(req.query.batch).replace(/[^A-Za-z0-9._-]/g, '_') : null;
     if (!batch && !name.toLowerCase().endsWith('.zip')) throw new BadRequest('Upload a .zip file.');
     const n = Number(req.headers['content-length'] || 0);
-    if (!(n > 0) || n > UPLOAD_MAX) throw new BadRequest('Upload is empty or too large.');
-    const d = batch ? join(app.root, 'translation', 'returned', batch) : join(app.root, 'translation', 'returned');
+    if (!(n > 0) || n > TRANSFER_UPLOAD_MAX) throw new BadRequest('Upload is empty or too large.');
+    const d = batch ? join(app.root, 'transfer', 'incoming', batch) : join(app.root, 'transfer', 'incoming');
     mkdirSync(d, { recursive: true });
     let dest = join(d, name);
     if (existsSync(dest)) dest = join(d, `${basename(name, extname(name))}-${Math.floor(Date.now() / 1000)}${extname(name)}`);
     const tmp = join(d, `.${basename(dest)}.partial`);
     await pipeline(req.body as IncomingMessage, createWriteStream(tmp));
     renameSync(tmp, dest);
-    return reply.code(201).send({ path: relative(app.root, dest) });
-  });
-
-  f.post('/api/translation/import', async (req, reply) => {
-    const data = await readJson(req);
-    const src = app.safePath(String(data.source ?? ''));
-    const returned = app.safePath('translation/returned');
-    if (!src.startsWith(returned + sep)) throw new Forbidden();
-    const target = app.targetRel(String(data.path || '.'));
-    const job = await app.jobs.submit('translation', [target], { import: src }, `translation import · ${basename(src)}`, await app.operator());
-    return reply.code(202).send(job);
-  });
-
-  // -- transfer (whole-tree batch export/import, no live shared folder needed) --------------
-  // Export is triggered via the generic /api/jobs endpoint, like translation's export
-  // (beacon.runJob('transfer', [scope], { export: true, media, nested })) — only listing,
-  // upload and import need dedicated routes, for the same reasons translation's do.
-  f.get('/api/transfer', async () => {
-    const d = join(app.root, 'transfer', 'exports');
-    if (!existsSync(d) || !statSync(d).isDirectory()) return { exports: [] as TranslationItem[] };
-    const exports: TranslationItem[] = readdirSync(d).filter((n) => !n.startsWith('.')).sort().reverse().map((name) => {
-      const p = join(d, name);
-      const st = statSync(p);
-      return { name, path: relative(app.root, p), kind: st.isFile() ? 'zip' : 'folder', bytes: st.isFile() ? st.size : null,
-        mtime: now(st.mtime) };
-    });
-    return { exports };
-  });
-
-  f.post('/api/transfer/upload', { bodyLimit: TRANSFER_UPLOAD_MAX }, async (req: Req, reply) => {
-    const name = (req.query.name ?? 'batch.zip').replace(/[^A-Za-z0-9._-]/g, '_');
-    if (!name.toLowerCase().endsWith('.zip')) throw new BadRequest('Upload a .zip file.');
-    const n = Number(req.headers['content-length'] || 0);
-    if (!(n > 0) || n > TRANSFER_UPLOAD_MAX) throw new BadRequest('Upload is empty or too large.');
-    const d = join(app.root, 'transfer', 'incoming');
-    mkdirSync(d, { recursive: true });
-    let dest = join(d, name);
-    if (existsSync(dest)) dest = join(d, `${basename(name, extname(name))}-${Math.floor(Date.now() / 1000)}.zip`);
-    const tmp = join(d, `.${basename(dest)}.partial`);
-    await pipeline(req.body as IncomingMessage, createWriteStream(tmp));
-    renameSync(tmp, dest);
-    return reply.code(201).send({ path: relative(app.root, dest) });
+    return reply.code(201).send({ path: relative(app.root, batch ? d : dest), file: relative(app.root, dest) });
   });
 
   f.post('/api/transfer/import', async (req, reply) => {
@@ -818,9 +764,11 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
     // always the whole programme), holding only what it writes there: the queue then makes it
     // wait just for jobs on those topics. An explicit path refuses anything outside it, so it
     // holds only the planned writes within that path.
-    const plan = data.full ? { scope: '.' } : await app.importScope(src);
-    const target = data.path ? app.targetRel(String(data.path)) : plan.scope;
-    const locks = plan.locks?.filter((l) => overlaps(l, target));
+    // A full backup (bcn recognises one by its contents) is always the whole programme, and
+    // holds all of it.
+    const plan = data.full ? { scope: '.', full: true } : await app.importScope(src);
+    const target = plan.full ? '.' : data.path ? app.targetRel(String(data.path)) : plan.scope;
+    const locks = plan.full ? undefined : plan.locks?.filter((l) => overlaps(l, target));
     const args: JobArgs = { import: src };
     if (data.dry_run) args.dry_run = true;
     if (data.full) args.full = true;

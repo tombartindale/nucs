@@ -21,6 +21,10 @@ export const COMMANDS = new Set(['validate', 'render', 'script', 'bumpers', 'cue
   'review', 'intake', 'translation', 'transfer', 'sync', 'ack', 'mark', 'edit', 'docedit', 'qti', 'coursemap', 'docpdf', 'readinglist', 'project', 'media']);
 export const FLAG_ARGS = ['force', 'no_bumpers', 'draft', 'dump_narration', 'accept', 'clear', 'applied', 'dry_run', 'export', 'pull', 'push', 'media', 'slides', 'handouts', 'nested', 'full', 'init', 'replace'];
 export const VALUE_ARGS: Record<string, RegExp> = {
+  // bcn transfer --export: what goes in the zip (bcn/handover.py's part ids, each optionally
+  // :en/:zh), or a preset standing for a set of them.
+  include: /^[a-z_]{2,20}(:(en|zh))?(,[a-z_]{2,20}(:(en|zh))?){0,40}$/,
+  preset: /^(translator|backup)$/,
   lang: /^(en|zh)$/,
   theme: /^[A-Za-z0-9_-]{1,40}$/,
   set: /^\d{1,2}=\d{1,2}:\d{2}:\d{2}(?:[.,]\d{1,3})?$/,
@@ -58,7 +62,7 @@ export const VALUE_ARGS: Record<string, RegExp> = {
   units: /^([1-9]|[12]\d|30)$/,
 };
 // The order value arguments are passed to bcn in. Shared with the worker's argv builder.
-export const VALUE_ORDER = ['lang', 'theme', 'set', 'unset', 'item', 'correct', 'cue', 'caption_text', 'cues_json', 'from', 'assets', 'by', 'prefer', 'fingerprint', 'note', 'mark', 'expect_sha', 'doc', 'upload_key', 'new', 'title', 'units'];
+export const VALUE_ORDER = ['include', 'preset', 'lang', 'theme', 'set', 'unset', 'item', 'correct', 'cue', 'caption_text', 'cues_json', 'from', 'assets', 'by', 'prefer', 'fingerprint', 'note', 'mark', 'expect_sha', 'doc', 'upload_key', 'new', 'title', 'units'];
 export const PIPELINE = new Set(['validate', 'render', 'script', 'bumpers', 'cues', 'subtitles', 'compose', 'package', 'qa']);
 
 /** Two targets overlap when one contains the other ('.' is the whole programme). */

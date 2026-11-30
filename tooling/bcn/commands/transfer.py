@@ -40,9 +40,9 @@ import re
 import shutil
 import tempfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-from .. import fsutil, storage
+from .. import fsutil, handover, storage
 from ..envelope import Cancelled, Diagnostic, Envelope, Fail, TopicResult, sha256_file, utcnow
 from ..markdown import parse
 from ..progress import CANCEL, Progress
@@ -77,6 +77,12 @@ def add_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--handouts", action="store_true",
                    help="export: also include each topic's slides-and-narration handout PDF (from bcn render)")
     p.add_argument("--nested", action="store_true", help="export: use the pipeline's own U01/T01/topic.md layout, not the flat OneDrive names")
+    p.add_argument("--include", default=None,
+                   help="export: what goes in the zip, a comma list of parts (bcn/handover.py), each optionally :en or :zh, "
+                        "e.g. slides,srt_reviewed,script:zh. Replaces --media/--slides/--handouts.")
+    p.add_argument("--preset", choices=sorted(handover.PRESETS), default=None,
+                   help="export: a set of parts, 'translator' or 'backup' (backup's pipeline state only at the programme root); "
+                        "--include adds to it")
     p.add_argument("--full", action="store_true",
                    help="root scope only: a disaster-recovery backup, not just content -- implies --media, and also "
                         "carries programme.toml and themes/custom/")
@@ -118,158 +124,110 @@ def prepare(args: argparse.Namespace) -> None:
     setattr(args, BOOTSTRAPPED_ATTR, True)
 
 
-def _module_files(root: Path, module: str, unit: str | None) -> list[str]:
-    """Files directly under a module (course-map.md, assignment-N.md, ...) and each
-    in-scope unit's activity.md — found by walking, since which of these exist is
-    optional. `unit` narrows to one unit's activity.md and drops the module-level files,
-    matching how a unit- or topic-scoped export shouldn't pull in the whole module."""
-    out: list[str] = []
-    mdir = root / module
-    if not mdir.is_dir():
-        return out
-    if unit is None:
-        for f in sorted(mdir.glob("*.md")):
-            if not is_noise(f.name):
-                out.append(f.name)
-    unit_dirs = [mdir / unit] if unit else sorted(mdir.glob("U[0-9][0-9]"))
-    for unit_dir in unit_dirs:
-        for name in ("activity.md", "activity.zh.md"):
-            if (unit_dir / name).is_file():
-                out.append(f"{unit_dir.name}/{name}")
-        # A unit's additional documents (extra-<name>.md) and their translations.
-        out.extend(f"{unit_dir.name}/{f.name}" for f in sorted(unit_dir.glob("extra-*.md"))
-                   if f.is_file() and (EXTRA_DOC_RE.match(f.name) or EXTRA_DOC_RE.match(f.name.replace(".zh.md", ".md"))))
+def _state_entries(target: Target) -> list:
+    """The backup's pipeline state: programme.toml, sync state, each topic's step results and
+    review/translation records, and the custom theme, under state/ (FULL_STATE_PREFIX)."""
+    E = handover.Entry
+    out = []
+    toml = target.root / FULL_PROGRAMME_TOML
+    if toml.is_file():
+        out.append(E(toml, None, FULL_PROGRAMME_TOML, None))
+    sync_state = target.root / FULL_STATE_ROOT
+    if sync_state.is_file():
+        out.append(E(sync_state, None, FULL_STATE_PREFIX + FULL_STATE_ROOT, None))
+    for t in target.topics:
+        for f in [t.review_file, t.translation_file, *sorted(t.build.glob("*.json")), *sorted(t.build.glob("*.csv")), *sorted(t.out.glob("*.json"))]:
+            if f.is_file():
+                out.append(E(f, None, FULL_STATE_PREFIX + f.relative_to(target.root).as_posix(), t.module))
+    theme_dir = target.root / "themes" / "custom"
+    if theme_dir.is_dir():
+        for f in sorted(theme_dir.rglob("*")):
+            if f.is_file() and not is_noise(f.name):
+                out.append(E(f, None, f"{FULL_THEME_PREFIX}{f.relative_to(theme_dir)}", None))
     return out
 
 
-def _export(env: Envelope, target: Target, media: bool, nested: bool, full: bool, slides: bool = False,
-            handouts: bool = False) -> None:
+def _export(env: Envelope, target: Target, want: "handover.Want", nested: bool, label: str | None = None) -> None:
+    """A zip of everything `want` asks for in the target's scope (bcn/handover.py), under
+    transfer/exports/. A topic missing something only goes without it (the export says
+    what); a topic whose reviewed English subtitles go is recorded as sent for translation."""
+    from . import translation as xl
+    full = ("state", None) in want
     if full and target.level != "root":
-        raise Fail("USAGE", "--full only makes sense for the whole programme.", hint="Run it against the programme root, not a module/unit/topic path.")
-    media = media or full
+        raise Fail("USAGE", "Pipeline state (a full backup) only makes sense for the whole programme.",
+                   hint="Run it against the programme root, not a module/unit/topic path.")
+    handover.prune_exports(target.root)
     stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
     scope = "programme-full" if full else (target.rel.replace("/", "-") if target.rel != "." else "programme")
-    batch = f"{stamp}-{scope}"
+    batch = f"{stamp}-{scope}" + (f"-{label}" if label and not full else "")
     exports = target.root / "transfer" / "exports"
     n = 2
+    base = batch
     while (exports / f"{batch}.zip").exists():
-        batch = f"{stamp}-{scope}-{n}"
+        batch = f"{base}-{n}"
         n += 1
 
-    # A unit- or topic-scoped export only pulls in that unit's activity.md, not the whole
-    # module's course-map/assignments/other units (target.modules is always [module] for
-    # any non-root scope, so the narrowing has to come from target.level/rel, not modules).
-    unit = target.rel.split("/")[1] if target.level in ("unit", "topic") else None
-    included: list[tuple[str, str]] = []
-    for module in target.modules:
-        included.extend((module, rel) for rel in _module_files(target.root, module, unit))
-    for t in target.topics:
-        for lang_file in (t.src("en"), t.src("zh")):
-            if lang_file.is_file():
-                included.append((t.module, f"{t.unit}/{t.code}/{lang_file.name}"))
-        if media:
-            if t.assets.is_dir():
-                for f in sorted(t.assets.iterdir()):
-                    if f.is_file() and not is_noise(f.name):
-                        included.append((t.module, f"{t.unit}/{t.code}/assets/{f.name}"))
-            for f in (t.video, t.srt("en"), t.srt("zh")):
-                if f.is_file() or storage.is_remote(f):
-                    included.append((t.module, f"{t.unit}/{t.code}/edit/{f.name}"))
-
-    # (source path, generated text, name inside the zip, manifest module-or-None) for every
-    # file, content and extras together, so one progress-reported loop below writes and
-    # hashes them all. Exactly one of src/generated is set per entry: a real file is read
-    # and hashed from disk; generated text (the narration-stripped slides, below) has
-    # neither a source path nor a reason to touch disk before being written into the zip.
-    entries: list[tuple[Path | None, str | None, str, str | None]] = []
-    for module, local_rel in included:
-        src = target.root / module / local_rel
-        name = local_rel if nested else (local_to_remote(module, local_rel) or local_rel.replace("/", "-"))
-        # Nested keeps a real module subfolder; flat names already carry the module as a
-        # filename prefix via local_to_remote(), so no extra nesting is needed there.
-        entries.append((src, None, f"{module}/{name}" if nested else name, module))
-    if slides:
-        for t in target.topics:
-            src = t.src("en")
-            if not src.is_file():
-                continue
-            stripped = parse(src, "topic.md", t.id).stripped_file()
-            # Its own name, distinct from topic.md (which still carries the narration) —
-            # both can be in the same zip at once.
-            name = f"{t.unit}/{t.code}/slides.md" if nested else f"{t.module}-{t.unit}-{t.code}.slides.md"
-            entries.append((None, stripped, f"{t.module}/{name}" if nested else name, t.module))
-    if handouts:
-        for t in target.topics:
-            h = t.handout_pdf()
-            if not t.src("en").is_file():
-                continue
-            if not (h.is_file() and fsutil.is_fresh([h], [t.src("en")])):
-                env.diagnostics.append(Diagnostic("XFER_NO_HANDOUT", f"{t.id} has no handout for its current script, so none is included.",
-                                                  topic=t.id, hint=f"Run bcn render {t.rel}, then export again."))
-                continue
-            name = f"{t.unit}/{t.code}/handout.en.pdf" if nested else f"{t.module}-{t.unit}-{t.code}.handout.en.pdf"
-            entries.append((h, None, f"{t.module}/{name}" if nested else name, t.module))
-    if full:
-        toml = target.root / FULL_PROGRAMME_TOML
-        if toml.is_file():
-            entries.append((toml, None, FULL_PROGRAMME_TOML, None))
-        sync_state = target.root / FULL_STATE_ROOT
-        if sync_state.is_file():
-            entries.append((sync_state, None, FULL_STATE_PREFIX + FULL_STATE_ROOT, None))
-        for t in target.topics:
-            for f in [t.review_file, t.translation_file, *sorted(t.build.glob("*.json")), *sorted(t.build.glob("*.csv")), *sorted(t.out.glob("*.json"))]:
-                if f.is_file():
-                    entries.append((f, None, FULL_STATE_PREFIX + f.relative_to(target.root).as_posix(), t.module))
-        theme_dir = target.root / "themes" / "custom"
-        if theme_dir.is_dir():
-            for f in sorted(theme_dir.rglob("*")):
-                if f.is_file() and not is_noise(f.name):
-                    entries.append((f, None, f"{FULL_THEME_PREFIX}{f.relative_to(theme_dir)}", None))
-
+    plan = handover.build(target, want, nested, env, lambda: _state_entries(target))
+    entries = plan.entries
     if not entries:
-        env.diagnostics.append(Diagnostic("XFER_NOTHING_TO_EXPORT", "Nothing in scope matched a file bcn transfer recognises.",
-                                          hint="Check the path: a topic needs a topic.md, a module needs a course-map.md, etc."))
+        env.diagnostics.append(Diagnostic("XFER_NOTHING_TO_EXPORT", "Nothing in scope matched what this export asks for.",
+                                          hint="Check the path, and what is ticked: a topic needs a topic.md, a module needs a course-map.md, etc."))
         return
 
     exports.mkdir(parents=True, exist_ok=True)
     zpath = exports / f"{batch}.zip"
     manifest_files: list[dict] = []
+    created = utcnow()
+    sent: dict[str, list[dict]] = {}
     try:
         with fsutil.atomic_path(zpath) as tmp:
             with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z, Progress("transfer", len(entries)) as prog:
-                for src, generated, name, module in entries:
+                for e in entries:
                     if CANCEL.is_set():
                         prog.done(cancelled=True)
                         raise Cancelled()
-                    with prog.topic(name) as tp:
-                        tp.update(0, f"zipping {name}")
-                        if src is not None and not src.is_file() and storage.is_remote(src):
-                            # Master in the bucket: fetch it for this one entry only, so peak
+                    with prog.topic(e.name) as tp:
+                        tp.update(0, f"zipping {e.name}")
+                        if e.src is not None and not e.src.is_file() and storage.is_remote(e.src):
+                            # Video in the bucket: fetch it for this one entry only, so peak
                             # extra disk is a single video, not the whole export.
-                            with storage.workspace(target.root, [src], exports) as local:
-                                z.write(local[src], name)
-                                digest = sha256_file(local[src])
-                        elif src is not None:
-                            z.write(src, name)
-                            digest = sha256_file(src)
+                            with storage.workspace(target.root, [e.src], exports) as local:
+                                z.write(local[e.src], e.name)
+                                digest, size = sha256_file(local[e.src]), local[e.src].stat().st_size
+                        elif e.src is not None:
+                            z.write(e.src, e.name)
+                            digest, size = sha256_file(e.src), e.src.stat().st_size
                         else:
-                            data = generated.encode("utf-8")
-                            z.writestr(name, data)
-                            digest = hashlib.sha256(data).hexdigest()
-                        manifest_files.append({"module": module, "name": name, "sha256": digest})
+                            z.writestr(e.name, e.data or b"")
+                            digest, size = hashlib.sha256(e.data or b"").hexdigest(), len(e.data or b"")
+                        manifest_files.append({"module": e.module, "name": e.name, "sha256": digest})
+                        if e.topic and e.record:
+                            sent.setdefault(e.topic, []).append({"topic": e.topic, "name": e.record, "bytes": size, "sha256": digest})
                         tp.update(100, "zipped")
                 prog.done()
-                manifest = {"batch": batch, "created": utcnow(), "nested": nested, "media": media, "slides": slides, "handouts": handouts, "full": full,
-                            "files": manifest_files}
+                manifest = {"batch": batch, "created": created, "scope": target.rel, "nested": nested, "full": full,
+                            "include": sorted(f"{p}:{lang}" if lang else p for p, lang in want), "files": manifest_files}
+                if any(p in handover.TRANSLATOR_PARTS for p, _ in want):
+                    manifest["return"] = xl.RETURN_INSTRUCTIONS
                 z.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
     except Cancelled:
         env.cancelled = True
         return
 
+    # Each topic whose reviewed English subtitles went is now out for translation (status), and
+    # what went is what a returned diagram is checked against (translation._sent_sha).
+    for t in target.topics:
+        if t.id in plan.sent_for_translation:
+            rec = fsutil.read_json(t.translation_file) or {}
+            rec.setdefault("exports", []).append({"batch": batch, "at": created, "files": sent.get(t.id, [])})
+            fsutil.write_json(t.translation_file, rec)
+            env.diagnostics.append(Diagnostic("XL_EXPORTED", f"{t.id} sent for translation in {batch}.", topic=t.id, lang="zh"))
+
     env.artifacts.append(env.artifact(zpath, "transfer-export"))
     env.extra["batch"] = batch
     env.extra["zip"] = env.rel(zpath)
     env.extra["file_count"] = len(entries)
+    env.extra["include"] = manifest["include"]
     r = TopicResult(target.rel, target.rel)
     r.ok = True
     r.extra["exported"] = len(entries)
@@ -421,11 +379,28 @@ def _import(env: Envelope, target: Target, source: str, dry_run: bool, full: boo
         else:
             raise Fail("USAGE", f"{source} must be a folder, a .zip, or a single .mp4/.srt file.")
 
+        returns: list[Path] = []
         if single is not None:
             files = [single]
         else:
-            files = [f for f in sorted(base.rglob("*")) if f.is_file() and not is_noise(f.name) and "__MACOSX" not in f.parts and f.name != "manifest.json"
-                     and not f.name.endswith("handout.en.pdf")]  # ours, for context: nothing to place
+            files = [f for f in sorted(base.rglob("*")) if f.is_file() and not is_noise(f.name) and "__MACOSX" not in f.parts and f.name != "manifest.json"]
+            # A translator's returns go through the translation import's checks (below); what an
+            # export makes for people or sends for context (rendered slides, PDFs, finished
+            # video, the reviewed SRT, slides-only markdown) is never placed back. A full backup
+            # restores its Mandarin files as they are, under the same rules as the rest.
+            keep: list[Path] = []
+            ignored: list[str] = []
+            for f in files:
+                rel = f.relative_to(base).as_posix()
+                if not full and _is_translator_return(rel):
+                    returns.append(f)
+                elif handover.is_derived(rel):
+                    ignored.append(rel)
+                else:
+                    keep.append(f)
+            files = keep
+            if ignored:
+                env.extra["ignored"] = ignored
         with Progress("transfer", len(files)) as prog:
             for f in files:
                 if CANCEL.is_set():
@@ -501,6 +476,8 @@ def _import(env: Envelope, target: Target, source: str, dry_run: bool, full: boo
                         touched_topics.add(_lock_path(module, local_rel))
                     tp.update(100, action)
             prog.done()
+        if returns:
+            _import_returns(env, target, base, returns, dry_run)
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -519,6 +496,69 @@ def _import(env: Envelope, target: Target, source: str, dry_run: bool, full: boo
             step_env = Envelope("validate", target.rel, target.root)
             run_topics(step_env, sub, "validate", "en", lambda t, r, tp, cfg: validate_cmd.check_topic(t, r, tp, cfg, "en"))
             env.extra["validated"] = [{"topic": sr.topic, "ok": sr.ok} for sr in step_env.results]
+
+
+_TOPIC_ZH = re.compile(r"[A-Z]{2}\d{4}-U\d{2}-T\d{2}\.zh\.(md|srt)")
+
+
+def _is_translator_return(rel: str) -> bool:
+    """A file a translator sends back: a topic's .zh.md/.zh.srt or a document's .zh.md under its
+    flat name, an image in <topic_id>.images/, or a topic's .diagrams.zh.md."""
+    from . import translation as xl
+    parts = PurePosixPath(rel).parts
+    name = parts[-1]
+    return bool(xl._returned_image(parts) or xl._DIAGRAMS_ZH_RE.match(name) or _TOPIC_ZH.fullmatch(name)
+                or xl.DOC_ZH_RE.match(name))
+
+
+def _import_returns(env: Envelope, target: Target, base: Path, files: list[Path], dry_run: bool) -> None:
+    """A translator's returns, placed and checked by bcn translation's import (slide parity,
+    subtitle timings, quiz parity, diagram words), its results added to this import's."""
+    from . import translation as xl
+    if dry_run:
+        for f in files:
+            rel = f.relative_to(base).as_posix()
+            r = TopicResult(rel, rel)
+            r.extra.update({"action": "would_write", "kind": "translation"})
+            env.results.append(r)
+        return
+    stage = Path(tempfile.mkdtemp(prefix=".transfer-returns-", dir=target.root))
+    try:
+        for f in files:
+            dest = stage / f.relative_to(base)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, dest)
+        sub = Envelope("translation", target.rel, target.root)
+        xl._import(sub, target, str(stage), None)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    for r in sub.results:
+        r.extra["kind"] = "translation"
+        r.extra.setdefault("action", "translated" if r.ok else "translated_with_problems")
+    env.results.extend(sub.results)
+    env.diagnostics.extend(sub.diagnostics)
+    if sub.extra.get("return_to_translator"):
+        env.extra["return_to_translator"] = sub.extra["return_to_translator"]
+
+
+def is_full_backup(src: Path) -> bool:
+    """A zip or folder made by a full backup: its manifest says so, or it carries state/."""
+    try:
+        if src.is_file() and src.suffix.lower() == ".zip":
+            with zipfile.ZipFile(src) as z:
+                names = z.namelist()
+                if any(n.startswith(FULL_STATE_PREFIX) for n in names):
+                    return True
+                man = next((n for n in names if n.rsplit("/", 1)[-1] == "manifest.json"), None)
+                return bool(man and json.loads(z.read(man)).get("full"))
+        if src.is_dir():
+            if (src / FULL_STATE_PREFIX.rstrip("/")).is_dir():
+                return True
+            man = src / "manifest.json"
+            return man.is_file() and bool((fsutil.read_json(man) or {}).get("full"))
+    except (OSError, zipfile.BadZipFile, ValueError):
+        return False
+    return False
 
 
 def _source_names(src: Path) -> list[str]:
@@ -567,7 +607,19 @@ def plan_locks(source: str) -> list[str]:
     """Exactly what an import of `source` writes, for the job queue to hold instead of the
     whole target: each topic it writes into (even one it is about to create) and each module-
     or unit-level file. Another job only has to wait if it runs on one of these."""
-    locks = sorted({_lock_path(m, r) for m, r in _placeable(source)})
+    from . import translation as xl
+    locks = {_lock_path(m, r) for m, r in _placeable(source)}
+    # A translator's images and diagram words write into their topic (assets/*.zh.*), though
+    # no naming rule places them: hold that topic too.
+    for rel in _source_names(Path(source).expanduser()):
+        parts = PurePosixPath(rel).parts
+        image = xl._returned_image(parts)
+        diagrams = xl._DIAGRAMS_ZH_RE.match(parts[-1])
+        tid = image[0] if image else diagrams.group(1) if diagrams else None
+        if tid:
+            m, u, t = tid.split("-")
+            locks.add(f"{m}/{u}/{t}")
+    locks = sorted(locks)
     return [x for x in locks if not any(x.startswith(y + "/") for y in locks)]
 
 
@@ -606,12 +658,25 @@ def run(args: argparse.Namespace, env: Envelope, target: Target) -> None:
             raise Fail("USAGE", "--plan only makes sense with --import (and not --full, which is always the whole programme).")
         env.extra["scope"] = plan_scope(target.root, args.source)
         env.extra["locks"] = plan_locks(args.source)
+        env.extra["full"] = is_full_backup(Path(args.source).expanduser())
         return
     if args.export:
-        _export(env, target, args.media, args.nested, args.full, args.slides, args.handouts)
+        if args.include or args.preset:
+            want = handover.parse_include(args.include, args.preset, target.level == "root")
+            label = args.preset or "custom"
+        else:  # the older flags, which still make the same zip they always did
+            if args.full and target.level != "root":
+                raise Fail("USAGE", "--full only makes sense for the whole programme.", hint="Run it against the programme root, not a module/unit/topic path.")
+            want = handover.parse_include(",".join(handover.from_flags(args.media, args.slides, args.handouts, args.full)), None,
+                                          target.level == "root")
+            label = None
+        _export(env, target, want, args.nested, label)
     else:
         if args.full and target.level != "root":
             raise Fail("USAGE", "--full only makes sense for the whole programme.", hint="Run it against the programme root, not a module/unit/topic path.")
+        # A full backup is recognised by its contents, so restoring one needs no --full.
+        if not args.full and target.level == "root" and is_full_backup(Path(args.source).expanduser()):
+            args.full = True
         # A root with no module folders has no real configuration to protect (it is the shipped
         # placeholder, or one --init just made), so a --full restore may replace its programme.toml.
         empty_root = args.full and not target.modules

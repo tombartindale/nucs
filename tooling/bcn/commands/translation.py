@@ -37,7 +37,7 @@ import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from .. import diagram, fsutil
+from .. import diagram, fsutil, handover
 from ..coursemap import load_course_map, validate_activity, validate_doc
 from ..config import load
 from ..envelope import Diagnostic, Envelope, Fail, TopicResult, sha256_file, utcnow
@@ -142,178 +142,32 @@ def add_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--import", dest="source", metavar="DIR_OR_ZIP", help="import returned files")
 
 
-def _doc_scope(root: Path, module: str, unit: str | None) -> list[str]:
-    """English assignment-N.md / unit activity.md names (relative to the module) in scope —
-    the same unit-narrowing bcn transfer's _module_files() uses: assignment-N.md only at
-    module/root scope, a unit's activity.md at any scope that reaches that unit."""
-    mdir = root / module
-    names: list[str] = []
-    if unit is None:
-        names.extend(sorted(p.name for p in mdir.glob("assignment-*.md") if not p.name.endswith(".zh.md")))
-        names.extend(sorted(p.name for p in mdir.glob("extra-*.md") if EXTRA_DOC_RE.match(p.name)))
-    unit_dirs = [mdir / unit] if unit else sorted(mdir.glob("U[0-9][0-9]"))
-    for d in unit_dirs:
-        if (d / "activity.md").is_file():
-            names.append(f"{d.name}/activity.md")
-        names.extend(f"{d.name}/{p.name}" for p in sorted(d.glob("extra-*.md")) if EXTRA_DOC_RE.match(p.name))
-    return names
+RETURN_INSTRUCTIONS = (
+    "For each topic, translate <topic_id>.slides.md and return it as <topic_id>.zh.md (same slides, same breaks, "
+    "lang: zh, with the title: line and every slide heading translated), and translate <topic_id>.en.srt and "
+    "return it as <topic_id>.zh.srt (same cue count, identical timings, translated text). "
+    "For each assignment or activity document, return its name with .zh added before .md "
+    "(KV7016-assignment-1.md -> KV7016-assignment-1.zh.md): the same structure, translated; "
+    "a quiz keeps the same questions, in the same order, with the same correct answer(s). "
+    "The same goes for each additional document (KV7016-extra-case-study.md, "
+    "KV7016-U01-extra-notes.md): return it with .zh added before .md, every heading kept at the same level. "
+    "<topic_id>.handout.en.pdf is context only (each slide with what is said over it): "
+    "it is not translated or returned. A <topic_id>.outdated.handout.en.pdf was made before the "
+    "script last changed: where it differs from <topic_id>.slides.md and the SRT, those are right. "
+    "<topic_id>.images/ holds the images the slides show, named as topic.md refers to them "
+    "(assets/diagram.png is <topic_id>.images/diagram.png). Translate or remake each one that "
+    "has words in it, at the same size, and return it in <topic_id>.images/ under the same name; "
+    "an image returned unchanged, or not returned, keeps the English. "
+    "The exception is a diagram listed in <topic_id>.diagrams.md: its words are there, numbered, and "
+    "the diagram is built from them, so do not edit that image. Return <topic_id>.diagrams.zh.md with "
+    "every ## heading and number unchanged and the words after each number translated."
+)
 
 
 def _export(env: Envelope, target: Target) -> None:
-    stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
-    scope = target.rel.replace("/", "-") if target.rel != "." else "programme"
-    batch = f"{stamp}-{scope}"
-    exports = target.root / "translation" / "exports"
-    n = 2
-    while (exports / batch).exists() or (exports / f"{batch}.zip").exists():
-        batch = f"{stamp}-{scope}-{n}"
-        n += 1
-    out_dir = exports / batch
-    ready: list[tuple[Topic, TopicResult]] = []
-    for t in target.topics:
-        r = TopicResult(t.id, t.rel)
-        env.results.append(r)
-        st = TopicState(t, module_context(t.root, t.module)).compute()
-        en = st["en"]
-        reasons = translation_export_reasons(en["steps"], t.subtitle_out("en", "srt").is_file(), st["unreviewed_mistranscriptions"])
-        if reasons:
-            r.ok = False
-            r.diagnostics.append(Diagnostic("XL_NOT_READY", f"{t.id} is not ready to export: {'; '.join(reasons)}.", topic=t.id, lang="zh"))
-            continue
-        ready.append((t, r))
-
-    unit = target.rel.split("/")[1] if target.level in ("unit", "topic") else None
-    doc_ready: list[tuple[str, str, Path, TopicResult]] = []
-    for m in target.modules:
-        mdir = target.root / m
-        diags = validate_cmd.module_documents(Target(target.root, mdir, "module", m, [m], [], []))
-        for name in _doc_scope(target.root, m, unit):
-            rel = f"{m}/{name}"
-            r = TopicResult(rel, rel)
-            env.results.append(r)
-            if any(d.level == "error" for d in diags if d.file == rel):
-                r.ok = False
-                r.diagnostics.append(Diagnostic("XL_NOT_READY", f"{rel} is not ready to export: it has not passed validate.",
-                                                file=rel, lang="zh"))
-                continue
-            doc_ready.append((m, name, mdir / name, r))
-
-    if not (ready or doc_ready) or (len(ready) + len(doc_ready)) < len(env.results):
-        # A batch is a handover: all of the scope goes, or none of it does.
-        if ready or doc_ready:
-            not_ready = len(env.results) - len(ready) - len(doc_ready)
-            env.diagnostics.append(Diagnostic("XL_NOT_READY", f"Nothing was exported: {not_ready} of {len(env.results)} items are not ready.",
-                                              hint="Fix them, or export a narrower scope."))
-        return
-    work = Path(tempfile.mkdtemp(prefix=".export-", dir=target.root))
-    try:
-        files = []
-        for t, _r in ready:
-            p = parse(t.src("en"), "topic.md", t.id)
-            md = work / f"{t.id}.md"
-            md.write_text(p.stripped_file(), encoding="utf-8")
-            srt = work / f"{t.id}.en.srt"
-            shutil.copyfile(t.subtitle_out("en", "srt"), srt)
-            sent = [md, srt]
-            # Context only, never returned: each slide as rendered, with what is said over it.
-            # Not a condition of sending (the subtitles can go before the slides are rendered).
-            # One older than the script still goes, named as outdated so the translator knows
-            # the text may have moved on since; a topic with none at all goes without. Either
-            # way the export says so.
-            if t.handout_pdf().is_file() and fsutil.is_fresh([t.handout_pdf()], [t.src("en")]):
-                handout = work / f"{t.id}.handout.en.pdf"
-                shutil.copyfile(t.handout_pdf(), handout)
-                sent.append(handout)
-            elif t.handout_pdf().is_file():
-                handout = work / f"{t.id}.outdated.handout.en.pdf"
-                shutil.copyfile(t.handout_pdf(), handout)
-                sent.append(handout)
-                _r.diagnostics.append(Diagnostic("XL_HANDOUT_OUTDATED", "The batch has this topic's slides-and-narration handout, "
-                                                 "but it is older than the script: it was rendered before the script last changed.",
-                                                 topic=t.id, file=handout.name,
-                                                 hint=f"Run bcn render {t.rel}, then export again to send a current one."))
-            else:
-                _r.diagnostics.append(Diagnostic("XL_NO_HANDOUT", "The batch has no slides-and-narration handout for this topic: "
-                                                 "its slides have not been rendered since the script last changed.",
-                                                 topic=t.id, hint=f"Run bcn render {t.rel}, then export again to include it."))
-            # The words of each SVG diagram with live text, numbered, for the translator to
-            # translate like the script: the Mandarin diagram is built from them on import.
-            # A diagram whose words are outlines (no live text) goes as an image to edit, below.
-            diagrams = text_diagrams(t)
-            if diagrams:
-                dfile = work / f"{t.id}{DIAGRAMS_SUFFIX}"
-                dfile.write_text(diagrams_file(t, diagrams), encoding="utf-8")
-                sent.append(dfile)
-            for rel in t.slide_images():
-                if rel.lower().endswith(".svg") and rel.removeprefix("assets/") not in {d for d, _ in diagrams}:
-                    _r.diagnostics.append(Diagnostic("XL_DIAGRAM_NO_TEXT", f"{rel} has no live text, so it goes as an image for the "
-                                                     "translator to edit.", topic=t.id, file=rel,
-                                                     hint="Have Claude redraw it with every word as SVG <text> to send its words instead."))
-            # The pictures on the slides, under the names topic.md gives them (assets/ dropped),
-            # for the translator to translate or remake and send back under the same names.
-            for rel in t.slide_images():
-                dest = work / f"{t.id}{IMAGES_SUFFIX}" / rel.removeprefix("assets/")
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(t.dir / rel, dest)
-                sent.append(dest)
-            for f in sent:
-                files.append({"topic": t.id, "name": f.relative_to(work).as_posix(), "bytes": f.stat().st_size, "sha256": sha256_file(f)})
-        for m, name, path, _r in doc_ready:
-            remote_name = local_to_remote(m, name)
-            dest = work / remote_name
-            shutil.copyfile(path, dest)
-            files.append({"topic": None, "document": f"{m}/{name}", "name": remote_name,
-                          "bytes": dest.stat().st_size, "sha256": sha256_file(dest)})
-        manifest = {
-            "batch": batch, "created": utcnow(), "topics": [t.id for t, _ in ready],
-            "documents": [f"{m}/{name}" for m, name, _, _ in doc_ready], "files": files,
-            "return": "For each topic return <topic_id>.zh.md (same slides, same breaks, lang: zh, no Say blocks, "
-                      "with the title: line and every slide heading translated) "
-                      "and <topic_id>.zh.srt (same cue count, identical timings, translated text). "
-                      "For each assignment or activity document, return its name with .zh added before .md "
-                      "(KV7016-assignment-1.md -> KV7016-assignment-1.zh.md): the same structure, translated — "
-                      "a quiz keeps the same questions, in the same order, with the same correct answer(s). "
-                      "The same goes for each additional document (KV7016-extra-case-study.md, "
-                      "KV7016-U01-extra-notes.md): return it with .zh added before .md, every heading kept at the same level. "
-                      "<topic_id>.handout.en.pdf is context only (each slide with what is said over it): "
-                      "it is not translated or returned. A <topic_id>.outdated.handout.en.pdf was made before the "
-                      "script last changed: where it differs from <topic_id>.md and the SRT, those are right. "
-                      "<topic_id>.images/ holds the images the slides show, named as topic.md refers to them "
-                      "(assets/diagram.png is <topic_id>.images/diagram.png). Translate or remake each one that "
-                      "has words in it, at the same size, and return it in <topic_id>.images/ under the same name; "
-                      "an image returned unchanged, or not returned, keeps the English. "
-                      "The exception is a diagram listed in <topic_id>.diagrams.md: its words are there, numbered, and "
-                      "the diagram is built from them, so do not edit that image. Return <topic_id>.diagrams.zh.md with "
-                      "every ## heading and number unchanged and the words after each number translated.",
-        }
-        fsutil.write_json(work / "manifest.json", manifest)
-        out_dir.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(work), out_dir)
-    except BaseException:
-        shutil.rmtree(work, ignore_errors=True)
-        raise
-    zpath = out_dir.with_suffix(".zip")
-    with fsutil.atomic_path(zpath) as tmp:
-        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-            for f in sorted(out_dir.rglob("*")):
-                if f.is_file():
-                    z.write(f, f"{batch}/{f.relative_to(out_dir).as_posix()}")
-    for t, r in ready:
-        rec = fsutil.read_json(t.translation_file) or {}
-        rec.setdefault("exports", []).append({
-            "batch": batch, "at": manifest["created"],
-            "files": [f for f in files if f["topic"] == t.id],
-        })
-        fsutil.write_json(t.translation_file, rec)
-        r.extra["batch"] = batch
-        r.diagnostics.append(Diagnostic("XL_EXPORTED", f"{t.id} exported in batch {batch}.", topic=t.id, lang="zh"))
-    for m, name, _path, r in doc_ready:
-        r.extra["batch"] = batch
-        r.diagnostics.append(Diagnostic("XL_EXPORTED", f"{m}/{name} exported in batch {batch}.", file=f"{m}/{name}", lang="zh"))
-    env.artifacts.append(env.artifact(zpath, "translation-export"))
-    env.extra["batch"] = batch
-    env.extra["folder"] = env.rel(out_dir)
-    env.extra["zip"] = env.rel(zpath)
+    """bcn translation --export: the Transfer export's translator preset (bcn/handover.py)."""
+    want = handover.parse_include(None, "translator", target.level == "root")
+    transfer_cmd._export(env, target, want, nested=False, label="translator")
 
 
 _FRONT = re.compile(r"\A(---[ \t]*\r?\n)(.*?)(\r?\n---[ \t]*(?:\r?\n|\Z))", re.S)

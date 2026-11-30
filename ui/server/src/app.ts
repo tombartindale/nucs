@@ -189,9 +189,10 @@ export class App {
    *  bcn from the file names alone. An import job holds its whole target in the queue, so
    *  aiming it at '.' would make it wait for every running job in the programme; this keeps
    *  it to the part it actually touches. Falls back to '.' if bcn cannot tell. */
-  async importScope(source: string): Promise<{ scope: string; locks?: string[] }> {
+  async importScope(source: string): Promise<{ scope: string; locks?: string[]; full?: boolean }> {
     try {
-      const env = await this.bcn.query<{ scope?: unknown; locks?: unknown }>('transfer', [this.root, '--import', source, '--plan']);
+      const env = await this.bcn.query<{ scope?: unknown; locks?: unknown; full?: unknown }>('transfer', [this.root, '--import', source, '--plan']);
+      if (env.exit_code === 0 && env.full === true) return { scope: '.', full: true };
       if (env.exit_code === 0 && typeof env.scope === 'string' && TARGET_RE.test(env.scope)) {
         // Exactly what it writes (the topics, even ones it creates, and any module or unit
         // file), so it waits only for jobs on those: not for a compose on a sibling topic.

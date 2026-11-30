@@ -72,27 +72,28 @@ def test_export_includes_a_ready_assignment_document(doc_only_module, capsys):
     assert env["batch"]
     with zipfile.ZipFile(doc_only_module / env["zip"]) as z:
         names = set(z.namelist())
-        manifest = json.loads(z.read(f"{env['batch']}/manifest.json"))
-    assert f"{env['batch']}/KV7015-assignment-1.md" in names
-    assert manifest["documents"] == ["KV7015/assignment-1.md"]
+        manifest = json.loads(z.read(f"manifest.json"))
+    assert "KV7015-assignment-1.md" in names
     assert any(f["name"] == "KV7015-assignment-1.md" for f in manifest["files"])
-    assert any(d["code"] == "XL_EXPORTED" and d["file"] == "KV7015/assignment-1.md" for d in env["diagnostics"])
+    assert "assessments:en" in manifest["include"] and manifest["return"]
 
 
-def test_export_blocks_whole_batch_when_a_document_is_not_ready(doc_only_module, capsys):
-    # Missing every required section but the first.
+def test_export_sends_a_document_that_is_not_ready_and_says_so(doc_only_module, capsys):
+    # Missing every required section but the first: it still goes, with a warning.
     (doc_only_module / "KV7015" / "assignment-1.md").write_text("# Assignment 1\n\n**What you are asked to do.** Do it.\n")
     code, env = bcn(capsys, "translation", str(doc_only_module / "KV7015"), "--export")
-    assert code == 1  # XL_NOT_READY is an error-level diagnostic
-    assert any(d["code"] == "XL_NOT_READY" for d in env["diagnostics"])
-    assert "zip" not in env
+    assert code == 0, env["diagnostics"]
+    warned = [d for d in env["diagnostics"] if d["code"] == "XL_NOT_READY"]
+    assert warned and warned[0]["level"] == "warn" and warned[0]["file"] == "KV7015/assignment-1.md"
+    with zipfile.ZipFile(doc_only_module / env["zip"]) as z:
+        assert "KV7015-assignment-1.md" in z.namelist()
 
 
-def test_export_nothing_in_scope_is_a_quiet_no_op(doc_only_module, capsys):
+def test_export_with_nothing_in_scope_makes_no_zip(doc_only_module, capsys):
     (doc_only_module / "KV7015" / "assignment-1.md").unlink()
     code, env = bcn(capsys, "translation", str(doc_only_module / "KV7015"), "--export")
-    assert code == 0
     assert "zip" not in env
+    assert any(d["code"] == "XFER_NOTHING_TO_EXPORT" for d in env["diagnostics"])
 
 
 def test_import_places_assignment_and_activity_translations(doc_only_module, tmp_path, capsys):
@@ -164,7 +165,7 @@ def test_export_includes_the_handout_when_the_slides_are_rendered(tree, capsys):
     tid = "KV7015-U01-T01"
     code, env = bcn(capsys, "translation", str(t), "--export")
     assert code == 0, env["diagnostics"]
-    assert f"{tid}.md" in _batch_names(tree, env) and f"{tid}.handout.en.pdf" not in _batch_names(tree, env)
+    assert f"{tid}.slides.md" in _batch_names(tree, env) and f"{tid}.handout.en.pdf" not in _batch_names(tree, env)
     warned = [d for d in env["diagnostics"] if d["code"] == "XL_NO_HANDOUT"]
     assert len(warned) == 1 and warned[0]["level"] == "warn"
 
@@ -190,7 +191,7 @@ def test_export_sends_an_outdated_handout_under_its_own_name(tree, tmp_path, cap
     codes = {d["code"] for d in env["diagnostics"]}
     assert "XL_HANDOUT_OUTDATED" in codes and "XL_NO_HANDOUT" not in codes
     with zipfile.ZipFile(tree / env["zip"]) as z:
-        assert "outdated.handout" in json.loads(z.read(f"{env['batch']}/manifest.json"))["return"]
+        assert "outdated.handout" in json.loads(z.read(f"manifest.json"))["return"]
         z.extractall(tmp_path / "back")
     code, env = bcn(capsys, "translation", str(t), "--import", str(tmp_path / "back"))
     assert not [d for d in env["diagnostics"] if d["code"] == "XL_UNKNOWN_FILE" and "handout" in d["message"]]
@@ -267,9 +268,9 @@ def test_export_includes_the_images_the_slides_show(tree, capsys):
     assert code == 0, env["diagnostics"]
     with zipfile.ZipFile(tree / env["zip"]) as z:
         names = z.namelist()
-        manifest = json.loads(z.read(f"{env['batch']}/manifest.json"))
-        assert z.read(f"{env['batch']}/{tid}.images/fig/diagram.png") == _PNG
-    images = sorted(n.split("/", 1)[1] for n in names if ".images/" in n)
+        manifest = json.loads(z.read(f"manifest.json"))
+        assert z.read(f"{tid}.images/fig/diagram.png") == _PNG
+    images = sorted(n for n in names if ".images/" in n)
     assert images == [f"{tid}.images/fig/diagram.png", f"{tid}.images/photo.png"]
     assert {f["name"] for f in manifest["files"]} >= set(images)
     assert ".images/" in manifest["return"]
@@ -366,17 +367,16 @@ def test_export_sends_module_and_unit_extras_and_import_places_them(doc_only_mod
     code, env = bcn(capsys, "translation", str(mdir), "--export")
     assert code == 0, env["diagnostics"]
     with zipfile.ZipFile(doc_only_module / env["zip"]) as z:
-        names = {n.split("/", 1)[1] for n in z.namelist()}
-        manifest = json.loads(z.read(f"{env['batch']}/manifest.json"))
+        names = set(z.namelist())
+        manifest = json.loads(z.read("manifest.json"))
     assert {"KV7015-extra-case-study.md", "KV7015-U01-extra-notes.md"} <= names
     assert not any("bad" in n for n in names)
-    assert {"KV7015/extra-case-study.md", "KV7015/U01/extra-notes.md"} <= set(manifest["documents"])
     assert "extra-case-study" in manifest["return"]
 
     # A unit-scoped export takes only that unit's extras.
     code, env = bcn(capsys, "translation", str(mdir / "U01"), "--export")
     with zipfile.ZipFile(doc_only_module / env["zip"]) as z:
-        assert {n.split("/", 1)[1] for n in z.namelist()} == {"KV7015-U01-extra-notes.md", "manifest.json"}
+        assert set(z.namelist()) == {"KV7015-U01-extra-notes.md", "manifest.json"}
 
     back = tmp_path / "back"
     back.mkdir()
@@ -459,12 +459,12 @@ def test_export_sends_a_diagrams_words_numbered(tree, capsys):
     code, env = bcn(capsys, "translation", str(t), "--export")
     assert code == 0, env["diagnostics"]
     with zipfile.ZipFile(tree / env["zip"]) as z:
-        text = z.read(f"{env['batch']}/{tid}.diagrams.md").decode()
+        text = z.read(f"{tid}.diagrams.md").decode()
         names = z.namelist()
-        manifest = json.loads(z.read(f"{env['batch']}/manifest.json"))
+        manifest = json.loads(z.read(f"manifest.json"))
     assert "## fig/pipeline.svg\n\n1. Input data\n2. Hidden\n3. layer\n" in text
     assert "outlined" not in text, "no live text: it goes as an image instead"
-    assert f"{env['batch']}/{tid}.images/outlined.svg" in names and f"{env['batch']}/{tid}.images/fig/pipeline.svg" in names
+    assert f"{tid}.images/outlined.svg" in names and f"{tid}.images/fig/pipeline.svg" in names
     assert any(d["code"] == "XL_DIAGRAM_NO_TEXT" and d["file"] == "assets/outlined.svg" for d in env["diagnostics"])
     assert "diagrams.zh.md" in manifest["return"]
 
