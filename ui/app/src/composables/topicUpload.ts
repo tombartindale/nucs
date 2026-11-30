@@ -173,3 +173,13 @@ export function imagesSummary(o: ImagesOutcome): { text: string; error: boolean 
   ].filter(Boolean);
   return { text: `${parts.join('; ')}.`, error: o.unmatched.length + o.failed.length > 0 };
 }
+
+// -- translated module documents -----------------------------------------------------------------
+
+/** Send the Mandarin translation of one module document (an assignment brief, a unit activity or
+ *  an extra-<name>.md), given by its English path (KV7016/U01/activity.md). The server places it
+ *  through the translation import, with that import's checks; the returned job does that. */
+export function uploadDocTranslation(path: string, file: File, onAbortable: (a: Abortable) => void,
+  onProgress: (fraction: number) => void): Promise<JobSummary> {
+  return sendFile<JobSummary>(`/api/moddoc/translation?path=${encodeURIComponent(path)}`, file, onAbortable, onProgress);
+}

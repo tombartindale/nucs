@@ -179,6 +179,14 @@ const nSelected = computed(() => [...state.selected].filter((id) => rows.value.s
 function toggle(id: string, on: boolean) {
   if (on) state.selected.add(id); else state.selected.delete(id);
 }
+// Whole-module and whole-unit selection, whatever the filters show (only topics with a folder
+// can be run, so only those are selected).
+const selectable = (rs: TopicStatus[]) => rs.filter((r) => r.has_dir);
+function selectAll(rs: TopicStatus[], on: boolean) {
+  for (const r of selectable(rs)) toggle(r.topic, on);
+}
+const allSelected = (rs: TopicStatus[]) => selectable(rs).length > 0 && selectable(rs).every((r) => state.selected.has(r.topic));
+const someSelected = (rs: TopicStatus[]) => !allSelected(rs) && selectable(rs).some((r) => state.selected.has(r.topic));
 function cellClick(e: MouseEvent, r: TopicStatus) {
   if (e.metaKey || e.shiftKey || e.ctrlKey) { e.preventDefault(); toggle(r.topic, !state.selected.has(r.topic)); }
 }
@@ -791,6 +799,9 @@ async function sendReminder() {
           </q-toggle>
           <span class="text-caption text-grey-7">{{ visible.length }} of {{ rows.length }} match</span>
           <q-space />
+          <q-btn flat dense no-caps label="Select all in module" @click="selectAll(rows, true)">
+            <q-tooltip>Every topic in {{ module }}, whatever the filters show</q-tooltip>
+          </q-btn>
           <q-btn flat dense no-caps label="Select matching" @click="visible.filter((r) => r.has_dir).forEach((r) => state.selected.add(r.topic))" />
           <q-btn flat dense no-caps label="Clear selection" @click="state.selected.clear()" />
         </q-card-section>
@@ -832,6 +843,9 @@ async function sendReminder() {
             <tbody v-for="g in grid" :key="g.unit">
               <tr :class="['unit-row', { focus: focusUnit === g.unit }]" :data-unit="g.unit">
                 <th :colspan="99">
+                  <input v-if="selectable(g.topics).length" type="checkbox" class="unit-sel" :aria-label="`Select every topic in ${g.unit}`"
+                    :title="`Select every topic in ${g.unit}`" :checked="allSelected(g.topics)" :indeterminate="someSelected(g.topics)"
+                    @click.stop @change="selectAll(g.topics, ($event.target as HTMLInputElement).checked)">
                   {{ g.unit }}<span class="t">{{ m.unit_titles?.[g.unit] || '' }}</span>
                   <span v-if="unitPlan(g.unit)?.deliveryDate" class="plan-tag"
                     :class="unitPlan(g.unit)!.onTrack === false ? 'text-negative' : 'text-positive'">
@@ -975,6 +989,7 @@ async function sendReminder() {
 </template>
 
 <style scoped>
+.unit-sel { margin: 0 8px 0 0; vertical-align: middle; cursor: pointer; }
 body.body--dark .bulkbar { background: rgba(255, 255, 255, .04) !important; }
 body.body--dark .planning-card :deep(.bg-green-1) { background: rgba(76, 175, 80, .12) !important; }
 /* The reading list's file input, invisible over its menu item, taking the click itself. */
