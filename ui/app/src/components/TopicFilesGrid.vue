@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // Every topic in the programme, one row each, with a drop target for each file the editor and
 // the translator send back: the edit video and subtitles, the translated subtitles and slides,
-// and the translated slide images (several at once, each matched by its own file name).
+// and the translated slide images (several at once, each matched by its own file name). After
+// each module's topics, its documents with a translation (assignment briefs, unit activities,
+// extra-<name>.md), each with a drop target for its Mandarin.
 // A file dropped (or chosen) in a cell is placed for that row's topic whatever it is called,
 // so a translator's own naming never matters. Each target is the real file input laid over
 // the cell, so clicking opens the native picker directly and dropping onto it just works.
@@ -9,7 +11,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import type { StatusArtifact, TopicStatus } from '@beacon/shared';
 import { confirm } from '@/composables/confirm';
-import { type Abortable, type UploadKind, type UploadKindSpec, imagesSummary, UPLOAD_KINDS, uploadTopicFile, uploadTranslatedImages } from '@/composables/topicUpload';
+import { type Abortable, type UploadKind, type UploadKindSpec, imagesSummary, UPLOAD_KINDS, uploadDocTranslation, uploadTopicFile, uploadTranslatedImages } from '@/composables/topicUpload';
 import { fmtAgo } from '@/format';
 import { useBeacon } from '@/stores/beacon';
 
@@ -20,13 +22,13 @@ const module = ref<string | null>(null);
 const search = ref('');
 const missingOnly = ref(false);
 
-type Cell = `${string}:${UploadKind | 'images'}`;
+type Cell = `${string}:${UploadKind | 'images' | 'doc'}`;
 const busy = reactive<Record<Cell, boolean>>({});
 const sent = reactive<Record<Cell, number>>({});   // fraction of bytes sent; absent while the server places it
 const over = reactive<Record<Cell, boolean>>({});
 const inFlight: Record<Cell, Abortable> = {};
 const anyBusy = computed(() => Object.values(busy).some(Boolean));
-const cell = (id: string, kind: UploadKind | 'images'): Cell => `${id}:${kind}`;
+const cell = (id: string, kind: UploadKind | 'images' | 'doc'): Cell => `${id}:${kind}`;
 
 const topics = computed<TopicStatus[]>(() => beacon.status?.results ?? []);
 const modules = computed(() => [...new Set(topics.value.map((t) => t.module))].sort());
@@ -42,15 +44,88 @@ const rows = computed(() => {
     && (!q || t.topic.toLowerCase().includes(q) || t.title.toLowerCase().includes(q))
     && (!missingOnly.value || UPLOAD_KINDS.some((k) => !file(t, k))));
 });
-/** Rows with a module heading before the first topic of each module. */
+// A module's documents that have a Mandarin translation: assignment briefs, unit activities and
+// additional documents (extra-<name>.md), in English, each with whether its .zh.md is in.
+interface DocRow { path: string; label: string; translated: boolean }
+function docsOf(m: string): DocRow[] {
+  const sm = beacon.status?.summary.modules[m];
+  if (!sm) return [];
+  const all = sm.documents ?? [];
+  const has = (path: string) => all.some((d) => d.path === path && d.exists);
+  const out: DocRow[] = [];
+  for (const d of all) {
+    const rel = d.path.slice(m.length + 1);
+    if (!d.exists) continue;
+    const a = /^assignment-(\d+)\.md$/.exec(rel);
+    const u = /^(U\d{2})\/activity\.md$/.exec(rel);
+    const label = a ? `Assignment ${a[1]}` : u ? `${u[1]} activity` : null;
+    if (label) out.push({ path: d.path, label, translated: has(d.path.replace(/\.md$/, '.zh.md')) });
+  }
+  for (const x of sm.extras ?? []) out.push({ path: x.path, label: x.path.slice(m.length + 1).replace('/', ' · '), translated: x.translated });
+  return out;
+}
+const docLabel = (d: DocRow) => d.path.split('/').slice(1).join('/');
+function docShown(d: DocRow): boolean {
+  const q = search.value.trim().toLowerCase();
+  return (!q || d.label.toLowerCase().includes(q) || d.path.toLowerCase().includes(q)) && (!missingOnly.value || !d.translated);
+}
+
+/** Rows with a module heading before the first topic of each module, and its documents after. */
 const grouped = computed(() => {
-  const out: Array<{ module: string; topics: TopicStatus[] }> = [];
+  const out: Array<{ module: string; topics: TopicStatus[]; docs: DocRow[]; docsAll: DocRow[] }> = [];
   for (const t of rows.value) {
-    if (out.at(-1)?.module !== t.module) out.push({ module: t.module, topics: [] });
+    if (out.at(-1)?.module !== t.module) out.push({ module: t.module, topics: [], docs: [], docsAll: [] });
     out.at(-1)!.topics.push(t);
   }
-  return out;
+  // A module whose topics are all filtered out still shows when one of its documents matches.
+  for (const m of modules.value.filter((x) => !module.value || x === module.value)) {
+    const all = docsOf(m);
+    const shown = all.filter(docShown);
+    let g = out.find((x) => x.module === m);
+    if (!g && shown.length) out.push((g = { module: m, topics: [], docs: [], docsAll: [] }));
+    if (g) { g.docs = shown; g.docsAll = all; }
+  }
+  return out.sort((a, b) => a.module.localeCompare(b.module));
 });
+
+async function onPickDoc(d: DocRow, e: Event) {
+  const input = e.target as HTMLInputElement;
+  const f = input.files?.[0];
+  input.value = '';
+  const c = cell(d.path, 'doc');
+  over[c] = false;
+  if (!f) return;
+  if (!/\.(md|markdown|txt)$/i.test(f.name)) { beacon.toast(`${f.name} is not a .md file, so it was not uploaded as the Mandarin ${d.label}.`, true); return; }
+  if (d.translated && !(await confirm({
+    title: `Replace the Mandarin ${d.label}?`,
+    lines: [`This replaces ${d.path.replace(/\.md$/, '.zh.md')} with ${f.name}.`],
+    ok: 'Replace',
+    danger: true,
+  }))) return;
+  busy[c] = true;
+  sent[c] = 0;
+  try {
+    const job = await uploadDocTranslation(d.path, f, (a) => { inFlight[c] = a; }, (x) => { sent[c] = x; });
+    delete sent[c];
+    beacon.trackJob(job);
+    const done = await beacon.awaitJob(job.id);
+    await beacon.loadStatus().catch(() => undefined);
+    // Placed is what matters: a translation that fails its checks still lands, and its problems
+    // show on the module page and in Diagnostics.
+    const diags = done.envelopes?.flatMap((env) => env.diagnostics) ?? [];
+    const placed = diags.some((x) => x.code === 'XL_IMPORTED') || done.state === 'done';
+    const where = d.path.split('/')[0];
+    if (!placed) beacon.toast(`The Mandarin ${d.label} (${where}) was not placed; see Jobs.`, true);
+    else if (done.state !== 'done') beacon.toast(`Mandarin ${d.label} placed for ${where}, but its checks found problems; see the module page.`, true);
+    else beacon.toast(`Mandarin ${d.label} placed for ${where}.`);
+  } catch (err) {
+    beacon.toast((err as Error).message, true);
+  } finally {
+    delete busy[c];
+    delete sent[c];
+    delete inFlight[c];
+  }
+}
 const counts = computed(() => UPLOAD_KINDS.map((k) => rows.value.filter((t) => file(t, k)).length));
 
 // Translated slide images: optional per image (one with no words in it can stay English), so
@@ -254,6 +329,44 @@ onBeforeRouteLeave(async () => {
               </div>
             </td>
           </tr>
+          <template v-if="g.docs.length">
+            <tr class="docs-row"><td :colspan="UPLOAD_KINDS.length + 2">
+              <span class="text-weight-medium">Documents</span>
+              <span class="text-grey-7 q-ml-sm">{{ g.docsAll.filter((d) => d.translated).length }} of {{ g.docsAll.length }} translated</span>
+            </td></tr>
+            <tr v-for="d in g.docs" :key="d.path">
+              <td class="topic-cell">
+                <router-link :to="`/doc/${d.path}`">{{ d.label }}</router-link>
+                <div class="text-caption text-grey-7 text-mono ellipsis">{{ docLabel(d) }}</div>
+              </td>
+              <td :colspan="UPLOAD_KINDS.length + 1" class="drop-cell">
+                <div :class="['drop', { present: d.translated, over: over[cell(d.path, 'doc')] }]">
+                  <template v-if="busy[cell(d.path, 'doc')]">
+                    <template v-if="sent[cell(d.path, 'doc')] !== undefined">
+                      <q-linear-progress :value="sent[cell(d.path, 'doc')]" size="6px" rounded color="primary" class="full-width" />
+                    </template>
+                    <div v-else class="row items-center no-wrap gap-xs text-caption"><q-spinner size="14px" color="primary" />Placing and checking…</div>
+                  </template>
+                  <template v-else-if="d.translated">
+                    <div class="row items-center no-wrap gap-xs">
+                      <q-icon name="check_circle" color="positive" size="16px" />
+                      <span class="text-caption">Mandarin in</span>
+                    </div>
+                    <div class="text-caption text-grey-7 hint">Drop to replace</div>
+                  </template>
+                  <template v-else>
+                    <q-icon name="upload_file" size="18px" class="text-grey-6" />
+                    <div class="text-caption text-grey-7">Drop the Mandarin .md</div>
+                  </template>
+                  <input v-if="!busy[cell(d.path, 'doc')]" type="file" class="drop-input" accept=".md,.markdown,.txt,text/markdown"
+                    :aria-label="`${d.translated ? 'Replace' : 'Upload'} the Mandarin ${d.label} for ${d.path.split('/')[0]}`"
+                    :title="d.translated ? `${d.path.replace(/\.md$/, '.zh.md')} is in. Drop or click to replace it.` : `Drop or click to upload the Mandarin of ${d.path}`"
+                    @dragenter="over[cell(d.path, 'doc')] = true" @dragleave="over[cell(d.path, 'doc')] = false"
+                    @drop="over[cell(d.path, 'doc')] = false" @change="onPickDoc(d, $event)">
+                </div>
+              </td>
+            </tr>
+          </template>
         </tbody>
       </table>
     </div>
@@ -266,6 +379,7 @@ onBeforeRouteLeave(async () => {
 .files-grid th { font-weight: 500; text-align: center; padding: 4px; white-space: nowrap; }
 .topic-cell { max-width: 280px; padding-right: 8px; }
 .module-row td { padding: 14px 0 2px; border-bottom: 1px solid var(--line); }
+.docs-row td { padding: 10px 0 2px; }
 .drop-cell { width: 15%; }
 .drop {
   position: relative; min-height: 52px; padding: 4px 6px; border-radius: 6px; border: 2px dashed var(--line);

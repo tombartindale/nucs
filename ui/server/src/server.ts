@@ -317,6 +317,34 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
     return { module: parts[0], relDoc: parts.slice(1).join('/'), abs, relPath };
   }
 
+  // A translation of one module document, dropped on the Transfer page's grid: an assignment
+  // brief, a unit activity, or an additional document (extra-<name>.md), given by its English
+  // path. It goes through bcn translation --import as a returned batch of one, under the flat
+  // name that import recognises (KV7016-U01-activity.zh.md), so it gets the batch's own checks
+  // (required headings, quiz parity, an extra's headings). The job holds only the Mandarin
+  // file, so it never waits behind a compose elsewhere in the module.
+  const TRANSLATABLE_DOC = /^(assignment-\d+|U\d{2}\/activity|(?:U\d{2}\/)?extra-[A-Za-z0-9_-]+)\.md$/;
+  const DOC_UPLOAD_MAX = 5 * 1024 * 1024;
+  f.post('/api/moddoc/translation', { bodyLimit: DOC_UPLOAD_MAX }, async (req: Req, reply) => {
+    if ((req as Who).via) throw new Forbidden('Translations of module documents are uploaded in the app, not through Claude.');
+    const { module, relDoc, abs } = modDocPath(String(req.query.path ?? ''));
+    if (!TRANSLATABLE_DOC.test(relDoc)) {
+      throw new BadRequest(`'${relDoc}' is not a document with a translation (an assignment brief, a unit activity or an extra-<name>.md).`);
+    }
+    if (!existsSync(abs)) throw new BadRequest(`${module}/${relDoc} does not exist, so there is nothing for a translation to match.`);
+    const n = Number(req.headers['content-length'] || 0);
+    if (!(n > 0) || n > DOC_UPLOAD_MAX) throw new BadRequest('Upload is empty or too large.');
+    const zhRel = relDoc.replace(/\.md$/, '.zh.md');
+    const returned = join(app.root, 'translation', 'returned');
+    mkdirSync(returned, { recursive: true });
+    const dir = mkdtempSync(join(returned, `doc-${stamp()}-`));
+    await pipeline(req.body as IncomingMessage, createWriteStream(join(dir, `${module}-${zhRel.replace('/', '-')}`)));
+    const unit = relDoc.includes('/') ? relDoc.split('/')[0] : null;
+    const job = await app.jobs.submit('translation', [unit ? `${module}/${unit}` : module], { import: dir },
+      `translated ${relDoc} ${viaLabel(req, 'upload')} · ${module}`, await jobBy(req), LOCAL, [`${module}/${zhRel}`]);
+    return reply.code(202).send(job);
+  });
+
   f.get('/api/moddoc', async (req: Req) => {
     const { abs, relPath } = modDocPath(String(req.query.path ?? ''));
     if (!existsSync(abs) || !statSync(abs).isFile()) return { exists: false, text: '', sha256: null, path: relPath };
