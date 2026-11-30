@@ -3,7 +3,7 @@
   bcn bundle <path> create --archive FILE --cmd CMD
         Snapshot what CMD needs for the topic(s) under <path> into a tar.gz laid out like the
         programme root (programme.toml, themes/, each module's module.toml and course-map.md,
-        each topic's own files). File mtimes are kept, so the freshness checks on the runner
+        and from each topic the files CMD reads plus the outputs it may rewrite). File mtimes are kept, so the freshness checks on the runner
         behave exactly as they would here. The snapshot's stamp (the time it started) is
         returned in the envelope; apply needs it back.
   bcn bundle <path> collect --archive FILE
@@ -49,19 +49,32 @@ MAX_TOTAL_BYTES = 2 << 30
 @dataclass(frozen=True)
 class RemoteSpec:
     outputs: tuple[str, ...]  # globs relative to the topic directory, matched segment by segment
+    # The topic files the command reads, as globs like outputs ('dir/**' takes everything under
+    # dir). None sends the whole topic. A snapshot carries these plus the outputs themselves:
+    # the previous outputs are what let the command skip fresh work, and what collect needs to
+    # see to report one the command removed (a slide past a shorter deck's end).
+    inputs: tuple[str, ...] | None = None
     needs_storage: bool = False  # reads or writes video, which only travels through the bucket
     needs_master: bool = False
 
 
+# Every snapshot keeps the topic's own top-level files and edit/ (video aside): all small, and
+# what scan_topic checks for sync-conflict copies, so the runner fails a topic exactly as here.
+_TOPIC_INPUTS = ("*", "edit/*")
+
 REMOTE_SPECS: dict[str, RemoteSpec] = {
+    # Reads most of build/ (slides, cues, subtitles, bumper clips, earlier steps' results).
     "compose": RemoteSpec(
         ("build/compose.json", "build/compose.*.json", "build/composed*.mp4.s3.json", "build/draft*.mp4.s3.json",
          "build/subtitles/*.delivery.srt"),
         needs_storage=True, needs_master=True),
     "bumpers": RemoteSpec(
-        ("build/bumpers.json", "build/bumpers.*.json", "build/bumpers/*.mp4", "build/bumpers/*.png")),
+        ("build/bumpers.json", "build/bumpers.*.json", "build/bumpers/*.mp4", "build/bumpers/*.png"),
+        inputs=_TOPIC_INPUTS),
     "render": RemoteSpec(
-        ("build/render.json", "build/render.*.json", "build/slides/*/*.png", "build/deck.*.pdf", "build/deck.*.html")),
+        ("build/render.json", "build/render.*.json", "build/slides/*/*.png", "build/deck.*.pdf", "build/deck.*.html",
+         "build/handout.*.pdf"),
+        inputs=(*_TOPIC_INPUTS, "assets/**", "build/validate.json", "build/validate.*.json")),
 }
 
 
@@ -78,14 +91,28 @@ def _spec(cmd: str | None) -> RemoteSpec:
     return REMOTE_SPECS[cmd]
 
 
-def _matches(inner: str, spec: RemoteSpec) -> bool:
-    """fnmatch, but '*' never crosses a '/'."""
+def _glob(inner: str, patterns: tuple[str, ...]) -> bool:
+    """fnmatch, but '*' never crosses a '/'; a trailing '/**' matches anything below."""
     parts = inner.split("/")
-    for pat in spec.outputs:
+    for pat in patterns:
         pp = pat.split("/")
-        if len(pp) == len(parts) and all(fnmatchcase(a, b) for a, b in zip(parts, pp)):
+        if pp[-1] == "**":
+            pp = pp[:-1]
+            if len(parts) > len(pp) and all(fnmatchcase(a, b) for a, b in zip(parts, pp)):
+                return True
+        elif len(pp) == len(parts) and all(fnmatchcase(a, b) for a, b in zip(parts, pp)):
             return True
     return False
+
+
+def _matches(inner: str, spec: RemoteSpec) -> bool:
+    """Whether inner (relative to the topic) is one of spec's outputs."""
+    return _glob(inner, spec.outputs)
+
+
+def _needed(inner: str, spec: RemoteSpec) -> bool:
+    """Whether a snapshot for spec carries inner: an input, or an output it may rewrite."""
+    return spec.inputs is None or _glob(inner, spec.inputs) or _matches(inner, spec)
 
 
 def _walk(d: Path, keep) -> list[Path]:
@@ -101,17 +128,21 @@ def _walk(d: Path, keep) -> list[Path]:
     return out
 
 
-def _topic_keep(t: Topic):
+def _topic_keep(t: Topic, spec: RemoteSpec):
     def keep(p: Path, is_dir: bool) -> bool:
         rel = p.relative_to(t.dir).parts
         if rel[0] == "out" or p.name.startswith("."):
             return False  # deliveries, .history, scratch and partial files
+        if is_dir:
+            return True
         # Video stays in the bucket; only the small bumper clips compose overlays travel.
-        return is_dir or p.suffix != ".mp4" or rel[:2] == ("build", "bumpers")
+        if p.suffix == ".mp4" and rel[:2] != ("build", "bumpers"):
+            return False
+        return _needed("/".join(rel), spec)
     return keep
 
 
-def snapshot_files(target: Target) -> list[Path]:
+def snapshot_files(target: Target, spec: RemoteSpec) -> list[Path]:
     root = target.root
     files = [root / "programme.toml", *_walk(root / "themes", lambda p, d: True)]
     for m in sorted({t.module for t in target.topics}):
@@ -123,7 +154,7 @@ def snapshot_files(target: Target) -> list[Path]:
             if p and p.is_file() and p.is_relative_to(root.resolve()):
                 files.append(root / p.relative_to(root.resolve()))
     for t in target.topics:
-        files += _walk(t.dir, _topic_keep(t))
+        files += _walk(t.dir, _topic_keep(t, spec))
     return list(dict.fromkeys(files))
 
 
@@ -143,7 +174,7 @@ def create(env: Envelope, target: Target, cmd: str | None, archive: Path) -> Non
             raise Fail("BUNDLE_SNAPSHOT", f"{local[0].rel}/edit/master.mp4 is on local disk, so a runner cannot reach it.",
                        topic=local[0].id, file="edit/master.mp4",
                        hint=f"bcn media {local[0].rel} migrate --apply --delete")
-    files = snapshot_files(target)
+    files = snapshot_files(target, spec)
     manifest = {
         "stamp": stamp, "cmd": cmd, "target": target.rel, "topics": [t.rel for t in topics],
         "bcn_version": __version__,
