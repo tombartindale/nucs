@@ -70,6 +70,7 @@ CODES: dict[str, tuple[str, str]] = {
     "READINGLIST_EMPTY": ("info", "No unit in the course map has a Reading paragraph."),
     "DOCPDF_NOTHING": ("info", "No assignment, activity or published reading list was found in scope."),
     # --- render ----------------------------------------------------------
+    "RENDER_DIAGRAM_TEXT_WIDE": ("warn", "A translated diagram label came out much wider than the English, so it may not fit its box."),
     "RENDER_FAILED": ("error", "Marp did not produce the expected output."),
     "RENDER_SLIDE_COUNT": ("error", "Rendered slide count differs from the parsed slide count."),
     "RENDER_OVERFLOW": ("warn", "Content overflows the slide's content box. Blocking for Mandarin."),
@@ -141,7 +142,11 @@ CODES: dict[str, tuple[str, str]] = {
     "XL_NOT_READY": ("error", "A topic is not ready to export for translation."),
     "XL_EXPORTED": ("info", "A topic was exported for translation."),
     "XL_NO_HANDOUT": ("warn", "A topic was exported without its slides-and-narration handout: its slides are not rendered for the current script."),
+    "XL_HANDOUT_OUTDATED": ("warn", "A topic was exported with a slides-and-narration handout older than its script, named as outdated."),
     "XL_IMPORTED": ("info", "A translated file was placed."),
+    "XL_DIAGRAM_NO_TEXT": ("info", "A slide diagram has no live text, so it was sent as an image for the translator to edit."),
+    "XL_DIAGRAM_PARITY": ("error", "A returned diagram text section does not have the English's numbered lines, in order, all translated."),
+    "XL_DIAGRAM_CHANGED": ("error", "A diagram changed after its words were sent for translation; they may no longer line up."),
     "XL_EXTRA_HEADINGS": ("error", "A translated additional document's headings do not match the English: one is missing, added, or at another level."),
     "XL_UNKNOWN_FILE": ("warn", "A returned file does not name a known topic."),
     # --- transfer ----------------------------------------------------------

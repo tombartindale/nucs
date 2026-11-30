@@ -109,11 +109,13 @@ async function placeImages(files: File[] | File | null) {
           <div v-for="i in images" :key="i.path" class="row items-center no-wrap gap-xs text-caption">
             <q-icon :name="i.translated ? 'check_circle' : 'radio_button_unchecked'" :color="i.translated ? 'positive' : 'grey-5'" size="16px" />
             <span class="text-mono ellipsis" :title="i.path">{{ imageName(i.path) }}</span>
+            <q-badge v-if="i.text" outline color="primary" label="words" :title="'A diagram with live text: its words go out in the translation batch, and the Mandarin diagram is built from them.'" />
             <span v-if="!i.translated" class="text-grey-6">English</span>
           </div>
         </div>
         <q-file :model-value="null" dense outlined multiple accept=".png,.jpg,.jpeg,.gif,.svg,.webp,image/*" :disable="placingImages"
-          :loading="placingImages" label="Upload translated images" hint="Name each file as the English image it replaces"
+          :loading="placingImages" label="Upload translated images"
+          hint="Name each file as the English image it replaces. Diagrams marked words come back through the translation import instead"
           aria-label="Upload translated images" @update:model-value="placeImages">
           <template #prepend><q-icon name="image" /></template>
         </q-file>

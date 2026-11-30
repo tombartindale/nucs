@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import coursemap, fsutil, reviewfile, runner, storage
+from . import coursemap, diagram, fsutil, reviewfile, runner, storage
 from .codes import SHEET_CODES
 from .config import Config, load, load_theme, resolve_theme_name
 from .envelope import Diagnostic, Fail
@@ -211,7 +211,10 @@ class TopicState:
             images = self.t.slide_images()
         except (OSError, UnicodeDecodeError):
             return []  # an unreadable topic.md: validate says why
-        return [{"path": rel, "translated": self.t.asset(rel, "zh") != self.t.dir / rel} for rel in images]
+        # "text": a diagram drawn as SVG with live text, whose words travel for translation
+        # (bcn translation's <topic_id>.diagrams.md) rather than the image itself.
+        return [{"path": rel, "translated": self.t.asset(rel, "zh") != self.t.dir / rel,
+                 "text": rel.lower().endswith(".svg") and diagram.has_text((self.t.dir / rel).read_bytes())} for rel in images]
 
     def compute(self) -> dict[str, Any]:
         t = self.t
@@ -288,8 +291,13 @@ class TopicState:
         compose = self.step("compose", "en", [video, cues_csv, subs, *pngs, *self._bumper_infos("en")])
         package = self.step("package", "en", [src, video, srt, cues_csv, *pngs, subs, prog])
 
-        # A render from before render made the translator's handout has not made it yet.
-        if render.exists and render.ok and not self.f("build/handout.en.pdf", t.handout_pdf()).exists:
+        # A render from before render made the translator's handout has not made it yet; and one
+        # whose handout is older than the script is not current either, whatever render.json
+        # says (a render done on a runner before runners sent the handout back left the old
+        # one in place). Either way the translation export leaves the handout out, so status
+        # must call the render stale rather than show a handout the export will refuse.
+        handout = self.f("build/handout.en.pdf", t.handout_pdf())
+        if render.exists and render.ok and (not handout.exists or (handout.mtime or 0) < (src.mtime or 0)):
             render.inputs_newest = float("inf")
 
         # Hand-set boundaries and corrections are compared by value, not by review.json's mtime.

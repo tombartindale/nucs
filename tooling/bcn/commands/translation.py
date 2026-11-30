@@ -4,7 +4,8 @@
           applied), the narration-stripped slide markdown and, for context, the handout
           (each rendered slide with its narration, from bcn render), and the images its
           slides show, to be translated or remade (from assets/, in a <topic_id>.images/
-          folder), in a batch folder
+          folder; a diagram drawn as SVG with live text sends its words instead, numbered
+          in <topic_id>.diagrams.md), in a batch folder
           and zip under translation/exports/, with a manifest, and record the
           export in each topic's translation.json. In-scope assignment-N.md and
           unit activity.md documents ride along in the same batch, raw text
@@ -17,7 +18,8 @@
           <module>-<unit>-activity.zh.md files from a folder or zip, place them
           as topic.zh.md/edit/master.zh.srt, assignment-N.zh.md and
           activity.zh.md (and each translated image in <topic_id>.images/ beside its
-          English one as assets/<name>.zh.<ext>, which render --lang zh draws instead), then run validate --lang zh (and subtitles --lang zh
+          English one as assets/<name>.zh.<ext>, which render --lang zh draws instead, and
+          each diagram rebuilt from <topic_id>.diagrams.zh.md as assets/<name>.zh.svg), then run validate --lang zh (and subtitles --lang zh
           for topics) across the batch and report every failure together, so
           they go back to the translator in one message. A translated quiz is
           checked for parity against the English too: same questions, same
@@ -27,6 +29,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import datetime as _dt
 import re
 import shutil
@@ -34,7 +37,7 @@ import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from .. import fsutil
+from .. import diagram, fsutil
 from ..coursemap import load_course_map, validate_activity, validate_doc
 from ..config import load
 from ..envelope import Diagnostic, Envelope, Fail, TopicResult, sha256_file, utcnow
@@ -48,6 +51,43 @@ from . import transfer as transfer_cmd
 from . import validate as validate_cmd
 
 IMAGES_SUFFIX = ".images"  # <topic_id>.images/: a topic's slide images, to translate or remake
+DIAGRAMS_SUFFIX = ".diagrams.md"  # <topic_id>.diagrams.md: the words of its SVG diagrams, numbered
+_DIAGRAMS_ZH_RE = re.compile(r"^([A-Z]{2}\d{4}-U\d{2}-T\d{2})\.diagrams\.zh\.md$")
+_SECTION = re.compile(r"^##\s+(.+?)\s*$")
+_NUMBERED = re.compile(r"^\s*(\d+)\.(?:\s+(.*?))?\s*$")
+
+
+def text_diagrams(t: Topic) -> list[tuple[str, list[str]]]:
+    """(path under assets/, its words) for each slide image that is an SVG with live text."""
+    out = []
+    for rel in t.slide_images():
+        if rel.lower().endswith(".svg"):
+            data = (t.dir / rel).read_bytes()
+            if diagram.has_text(data):
+                out.append((rel.removeprefix("assets/"), [" ".join(w.split()) for w in diagram.strings(data)]))
+    return out
+
+
+def diagrams_file(t: Topic, diagrams: list[tuple[str, list[str]]]) -> str:
+    """<topic_id>.diagrams.md: one section per diagram, one numbered line per piece of text."""
+    lines = [f"# {t.id} — diagram text", "",
+             "Translate the words after each number. Keep every ## heading and every number exactly as they are.", ""]
+    for rel, words in diagrams:
+        lines += [f"## {rel}", ""] + [f"{i}. {w}" for i, w in enumerate(words, 1)] + [""]
+    return "\n".join(lines)
+
+
+def parse_diagrams_file(text: str) -> dict[str, list[tuple[int, str]]]:
+    """{path under assets/: [(number, words), ...]} from a returned <topic_id>.diagrams.zh.md.
+    Lines that are neither a ## heading nor numbered (the title, the instruction) are ignored."""
+    out: dict[str, list[tuple[int, str]]] = {}
+    current: list[tuple[int, str]] | None = None
+    for line in text.lstrip("\ufeff").splitlines():
+        if m := _SECTION.match(line):
+            current = out.setdefault(m.group(1), [])
+        elif current is not None and (m := _NUMBERED.match(line)):
+            current.append((int(m.group(1)), m.group(2) or ""))
+    return out
 
 
 def _returned_image(parts: tuple[str, ...]) -> tuple[str, str] | None:
@@ -176,16 +216,39 @@ def _export(env: Envelope, target: Target) -> None:
             shutil.copyfile(t.subtitle_out("en", "srt"), srt)
             sent = [md, srt]
             # Context only, never returned: each slide as rendered, with what is said over it.
-            # Not a condition of sending (the subtitles can go before the slides are rendered),
-            # so a topic without a current one goes without, and says so.
+            # Not a condition of sending (the subtitles can go before the slides are rendered).
+            # One older than the script still goes, named as outdated so the translator knows
+            # the text may have moved on since; a topic with none at all goes without. Either
+            # way the export says so.
             if t.handout_pdf().is_file() and fsutil.is_fresh([t.handout_pdf()], [t.src("en")]):
                 handout = work / f"{t.id}.handout.en.pdf"
                 shutil.copyfile(t.handout_pdf(), handout)
                 sent.append(handout)
+            elif t.handout_pdf().is_file():
+                handout = work / f"{t.id}.outdated.handout.en.pdf"
+                shutil.copyfile(t.handout_pdf(), handout)
+                sent.append(handout)
+                _r.diagnostics.append(Diagnostic("XL_HANDOUT_OUTDATED", "The batch has this topic's slides-and-narration handout, "
+                                                 "but it is older than the script: it was rendered before the script last changed.",
+                                                 topic=t.id, file=handout.name,
+                                                 hint=f"Run bcn render {t.rel}, then export again to send a current one."))
             else:
                 _r.diagnostics.append(Diagnostic("XL_NO_HANDOUT", "The batch has no slides-and-narration handout for this topic: "
                                                  "its slides have not been rendered since the script last changed.",
                                                  topic=t.id, hint=f"Run bcn render {t.rel}, then export again to include it."))
+            # The words of each SVG diagram with live text, numbered, for the translator to
+            # translate like the script: the Mandarin diagram is built from them on import.
+            # A diagram whose words are outlines (no live text) goes as an image to edit, below.
+            diagrams = text_diagrams(t)
+            if diagrams:
+                dfile = work / f"{t.id}{DIAGRAMS_SUFFIX}"
+                dfile.write_text(diagrams_file(t, diagrams), encoding="utf-8")
+                sent.append(dfile)
+            for rel in t.slide_images():
+                if rel.lower().endswith(".svg") and rel.removeprefix("assets/") not in {d for d, _ in diagrams}:
+                    _r.diagnostics.append(Diagnostic("XL_DIAGRAM_NO_TEXT", f"{rel} has no live text, so it goes as an image for the "
+                                                     "translator to edit.", topic=t.id, file=rel,
+                                                     hint="Have Claude redraw it with every word as SVG <text> to send its words instead."))
             # The pictures on the slides, under the names topic.md gives them (assets/ dropped),
             # for the translator to translate or remake and send back under the same names.
             for rel in t.slide_images():
@@ -213,11 +276,15 @@ def _export(env: Envelope, target: Target) -> None:
                       "The same goes for each additional document (KV7016-extra-case-study.md, "
                       "KV7016-U01-extra-notes.md): return it with .zh added before .md, every heading kept at the same level. "
                       "<topic_id>.handout.en.pdf is context only (each slide with what is said over it): "
-                      "it is not translated or returned. "
+                      "it is not translated or returned. A <topic_id>.outdated.handout.en.pdf was made before the "
+                      "script last changed: where it differs from <topic_id>.md and the SRT, those are right. "
                       "<topic_id>.images/ holds the images the slides show, named as topic.md refers to them "
                       "(assets/diagram.png is <topic_id>.images/diagram.png). Translate or remake each one that "
                       "has words in it, at the same size, and return it in <topic_id>.images/ under the same name; "
-                      "an image returned unchanged, or not returned, keeps the English.",
+                      "an image returned unchanged, or not returned, keeps the English. "
+                      "The exception is a diagram listed in <topic_id>.diagrams.md: its words are there, numbered, and "
+                      "the diagram is built from them, so do not edit that image. Return <topic_id>.diagrams.zh.md with "
+                      "every ## heading and number unchanged and the words after each number translated.",
         }
         fsutil.write_json(work / "manifest.json", manifest)
         out_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -293,17 +360,70 @@ def _place_images(t: Topic, r: TopicResult, returned: list[tuple[str, Path]]) ->
                                             topic=t.id, lang="zh", level="warn",
                                             hint="Return each image under the name it was sent with."))
             continue
-        data = f.read_bytes()
-        dest = t.dir / Topic.lang_variant(f"assets/{rel}", "zh")
-        if data == en.read_bytes():
-            actions[rel] = "same as English"
-        elif dest.is_file() and dest.read_bytes() == data:
-            actions[rel] = "unchanged"
-        else:
-            actions[rel] = "replaced" if dest.exists() else "placed"
-            fsutil.write_bytes(dest, data)
-            r.diagnostics.append(Diagnostic("XL_IMPORTED", f"{actions[rel].capitalize()} {dest.relative_to(t.root)}.", topic=t.id, lang="zh",
-                                            file=str(dest.relative_to(t.dir))))
+        actions[rel] = _place_zh(t, r, rel, f.read_bytes())
+    return actions
+
+
+def _place_zh(t: Topic, r: TopicResult, rel: str, data: bytes) -> str:
+    """Write data as the Mandarin version of assets/<rel>, unless it is the English or already there."""
+    en = t.dir / "assets" / rel
+    dest = t.dir / Topic.lang_variant(f"assets/{rel}", "zh")
+    if data == en.read_bytes():
+        return "same as English"
+    if dest.is_file() and dest.read_bytes() == data:
+        return "unchanged"
+    action = "replaced" if dest.exists() else "placed"
+    fsutil.write_bytes(dest, data)
+    r.diagnostics.append(Diagnostic("XL_IMPORTED", f"{action.capitalize()} {dest.relative_to(t.root)}.", topic=t.id, lang="zh",
+                                    file=str(dest.relative_to(t.dir))))
+    return action
+
+
+def _sent_sha(t: Topic, rel: str) -> str | None:
+    """The English diagram's sha256 as of the latest export that sent it (translation.json)."""
+    rec = fsutil.read_json(t.translation_file) or {}
+    for export in reversed(rec.get("exports", [])):
+        for f in export.get("files", []):
+            if f.get("name") == f"{t.id}{IMAGES_SUFFIX}/{rel}":
+                return f.get("sha256")
+    return None
+
+
+def _place_diagrams(t: Topic, r: TopicResult, returned: Path) -> dict[str, str]:
+    """Each diagram in a returned <topic_id>.diagrams.zh.md, built from its English SVG with the
+    translated words swapped in, as assets/<name>.zh.svg. A diagram whose numbered lines don't
+    match the English, or whose English changed after it was sent, is not built: it goes back."""
+    actions: dict[str, str] = {}
+    name = returned.name
+    sections = parse_diagrams_file(returned.read_text(encoding="utf-8", errors="replace"))
+    current = dict(text_diagrams(t))
+    for rel, lines in sorted(sections.items()):
+        def refuse(code: str, msg: str, hint: str) -> None:
+            r.diagnostics.append(Diagnostic(code, f"{name}, {rel}: {msg}", topic=t.id, lang="zh", file=name, level="error", hint=hint))
+            actions[rel] = "refused"
+        if rel not in current:
+            r.diagnostics.append(Diagnostic("XL_UNKNOWN_FILE", f"{name} has a section for {rel}, which is not a diagram this topic's "
+                                            "slides show; it was ignored.", topic=t.id, lang="zh", file=name, level="warn"))
+            continue
+        en = (t.dir / "assets" / rel).read_bytes()
+        sent = _sent_sha(t, rel)
+        if sent and sent != hashlib.sha256(en).hexdigest():
+            refuse("XL_DIAGRAM_CHANGED", "the English diagram has changed since it was sent, so its words may no longer line up.",
+                   "Export the topic again and send the new diagram text.")
+            continue
+        want = len(current[rel])
+        numbers = [n for n, _ in lines]
+        if numbers != list(range(1, want + 1)):
+            refuse("XL_DIAGRAM_PARITY", f"the English has {want} numbered lines (1 to {want}); the translation has "
+                   f"{len(lines)} ({', '.join(map(str, numbers[:8]))}{'…' if len(numbers) > 8 else ''}).",
+                   "Every numbered line must come back, in order, with its number unchanged.")
+            continue
+        blank = [n for n, w in lines if not w.strip()]
+        if blank:
+            refuse("XL_DIAGRAM_PARITY", f"line{'s' if len(blank) > 1 else ''} {', '.join(map(str, blank))} "
+                   f"{'are' if len(blank) > 1 else 'is'} empty.", "Translate every numbered line.")
+            continue
+        actions[rel] = _place_zh(t, r, rel, diagram.apply_strings(en, [w for _, w in lines]))
     return actions
 
 
@@ -334,11 +454,15 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
         found: dict[str, dict[str, Path]] = {}
         doc_found: dict[str, Path] = {}  # "<module>/<local_rel>" -> the returned .zh.md file
         images_found: dict[str, list[tuple[str, Path]]] = {}  # topic id -> (path under assets/, file)
+        diagrams_found: dict[str, Path] = {}  # topic id -> its returned <topic_id>.diagrams.zh.md
         for f in sorted(base.rglob("*")):
             if not f.is_file() or is_noise(f.name) or "__MACOSX" in f.parts:
                 continue
             if image := _returned_image(f.relative_to(base).parts):
                 images_found.setdefault(image[0], []).append((image[1], f))
+                continue
+            if dm := _DIAGRAMS_ZH_RE.match(f.name):
+                diagrams_found[dm.group(1)] = f
                 continue
             m = re.match(r"^([A-Z]{2}\d{4}-U\d{2}-T\d{2})\.zh\.(md|srt)$", f.name)
             if m:
@@ -349,15 +473,16 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
             if dm and local_rel:
                 doc_found[f"{dm.group(1)}/{local_rel}"] = f
                 continue
-            # The manifest and the handout are ours, sent for context: a batch returned whole is fine.
-            if f.name != "manifest.json" and not f.name.endswith(".handout.en.pdf"):
+            # The manifest, the handout and the English diagram text are ours, sent for context:
+            # a batch returned whole is fine.
+            if f.name != "manifest.json" and not f.name.endswith((".handout.en.pdf", DIAGRAMS_SUFFIX)):
                 env.diagnostics.append(Diagnostic("XL_UNKNOWN_FILE",
                                                   f"'{f.name}' is not a <topic_id>.zh.md/.zh.srt, <module>-assignment-N.zh.md, "
                                                   f"or <module>-<unit>-activity.zh.md file; ignored.", file=f.name))
         in_scope = {t.id for t in target.topics}
         placed: list[Topic] = []
         results: dict[str, TopicResult] = {}
-        for tid in sorted(set(found) | set(images_found)):
+        for tid in sorted(set(found) | set(images_found) | set(diagrams_found)):
             kinds = found.get(tid, {})
             t = topic_from_id(target.root, tid)
             r = TopicResult(tid, t.rel)
@@ -383,9 +508,12 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
                 r.diagnostics.append(Diagnostic("XL_IMPORTED", f"{actions[kind].capitalize()} {dest.relative_to(t.root)}.{note}", topic=tid, lang="zh",
                                                 file=str(dest.relative_to(t.dir))))
             images = _place_images(t, r, images_found.get(tid, []))
+            if tid in diagrams_found:
+                images.update(_place_diagrams(t, r, diagrams_found[tid]))
             # A return of just one file (re-sent slides, a single upload) is fine when the
             # other is already in place; only report what the topic still has none of.
-            missing = {k for k in {"md", "srt"} - set(kinds) if not (t.src("zh") if k == "md" else t.srt("zh")).is_file()}
+            # (Images or diagram text alone are not a return of the slides or subtitles at all.)
+            missing = {k for k in {"md", "srt"} - set(kinds) if kinds and not (t.src("zh") if k == "md" else t.srt("zh")).is_file()}
             if missing:
                 r.diagnostics.append(Diagnostic("FS_MISSING", f"The return for {tid} has no {' or '.join('.zh.' + k for k in sorted(missing))} file.",
                                                 topic=tid, lang="zh"))
@@ -419,11 +547,11 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    if not placed and not placed_docs:
+    if not results and not doc_results:
         return
     # Check the whole batch at once: slide parity, then the Mandarin subtitles.
     sub = Target(target.root, target.path, target.level, target.rel, target.modules, placed, [])
-    for step, fn in (
+    for step, fn in () if not placed else (
         ("validate", lambda t, r, tp, cfg: validate_cmd.check_topic(t, r, tp, cfg, "zh")),
         ("subtitles", lambda t, r, tp, cfg: subtitles_cmd.subtitles_topic(t, r, tp, cfg, "zh", True, stable=False)),
     ):
@@ -462,6 +590,7 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
         {"topic": d.topic, "code": d.code, "message": d.message}
         for r in results.values() for d in r.diagnostics
         if d.level == "error" and d.code in ("MD_PARITY_COUNT", "MD_PARITY_BREAK", "MD_SAY_IN_ZH", "MD_ZH_UNTRANSLATED",
+                                             "XL_DIAGRAM_PARITY", "XL_DIAGRAM_CHANGED",
                                              "FS_MISSING")
     ] + [
         {"topic": r.topic, "code": d.code, "message": d.message}
