@@ -231,13 +231,6 @@ export interface SyncResponse { pull: Queried<SyncEnvelope>; push: Queried<SyncE
 export interface JobsResponse { jobs: JobSummary[] }
 export interface CreateJobRequest { command: string; targets: string[]; args?: JobArgs }
 export interface IntakeRequest { text: string; dry_run?: boolean; path?: string }
-export interface TranslationItem { name: string; path: string; kind: 'zip' | 'folder'; bytes: number | null; mtime: string }
-export interface TranslationListResponse { exports: TranslationItem[]; returned: TranslationItem[] }
-export interface TranslationImportRequest { source: string; path?: string }
-// transfer reuses TranslationItem's shape (name/path/kind/bytes/mtime) since it's the
-// same directory-listing data; only exports exist here (incoming uploads aren't listed —
-// each is imported once, right after upload, not browsed later).
-export interface TransferListResponse { exports: TranslationItem[] }
 export interface TransferImportRequest { source: string; path?: string; dry_run?: boolean }
 
 // -- delivery planning: backward-scheduled unit scripts/recording/editing, milestones, ICS, reminders ---

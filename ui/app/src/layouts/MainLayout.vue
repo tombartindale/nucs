@@ -9,7 +9,6 @@ const NAV = [
   { to: '/', label: 'Programme', icon: 'dashboard' },
   { to: '/diagnostics', label: 'Verification', icon: 'rule' },
   { to: '/jobs', label: 'Jobs', icon: 'play_circle' },
-  { to: '/translation', label: 'Translation', icon: 'translate' },
   { to: '/qa', label: 'QA', icon: 'fact_check' },
   { to: '/transfer', label: 'Transfer', icon: 'drive_file_move' },
 ];

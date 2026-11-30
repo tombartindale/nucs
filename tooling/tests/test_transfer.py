@@ -6,6 +6,8 @@ import json
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from bcn.cli import main
 
 from .conftest import age, topic_md
@@ -349,17 +351,29 @@ def test_full_round_trip_carries_pipeline_state(tree, tmp_path, capsys):
     assert (root / "sync-state.json").read_text() == '{"files": {}}'
 
 
-def test_state_import_refuses_unknown_paths_and_needs_full(tree, tmp_path, capsys):
-    zpath = tmp_path / "bad.zip"
+def test_a_backup_is_recognised_by_its_contents_and_refuses_unsafe_paths(tree, tmp_path, capsys):
+    """state/ entries mark a full backup: at the programme root it restores without --full;
+    a path that would escape the tree is still refused."""
+    zpath = tmp_path / "backup.zip"
     with zipfile.ZipFile(zpath, "w") as z:
         z.writestr("state/KV7015/U01/T01/build/validate.json", "{}")
         z.writestr("state/KV7015/../../escape.json", "{}")
     code, env = bcn(capsys, "transfer", str(tree), "--import", str(zpath))
-    assert code == 1
     actions = {r["topic"]: r["action"] for r in env["results"]}
-    assert actions["state/KV7015/U01/T01/build/validate.json"] == "refused"
-    assert not (tree / "KV7015" / "U01" / "T01" / "build" / "validate.json").exists()
+    assert actions["state/KV7015/U01/T01/build/validate.json"] == "written"
+    assert not any(k.endswith("escape.json") and v == "written" for k, v in actions.items())
+    assert (tree / "KV7015" / "U01" / "T01" / "build" / "validate.json").exists()
     assert not (tree.parent / "escape.json").exists()
+
+
+def test_backup_state_is_refused_below_the_programme_root(tree, tmp_path, capsys):
+    zpath = tmp_path / "backup.zip"
+    with zipfile.ZipFile(zpath, "w") as z:
+        z.writestr("state/KV7015/U01/T01/build/validate.json", "{}")
+    code, env = bcn(capsys, "transfer", str(tree / "KV7015"), "--import", str(zpath))
+    assert code == 1
+    assert {r["topic"]: r["action"] for r in env["results"]}["state/KV7015/U01/T01/build/validate.json"] == "refused"
+    assert not (tree / "KV7015" / "U01" / "T01" / "build" / "validate.json").exists()
 
 
 def test_full_restore_replaces_placeholder_programme_toml_on_empty_root(tmp_path, capsys):
@@ -548,7 +562,7 @@ def test_export_handouts_includes_current_ones_and_says_which_are_missing(tree, 
     assert code == 0, env["diagnostics"]
     names = _names(tree / env["zip"])
     assert "KV7015-U01-T01.handout.en.pdf" in names
-    missing = {d["topic"] for d in env["diagnostics"] if d["code"] == "XFER_NO_HANDOUT"}
+    missing = {d["topic"] for d in env["diagnostics"] if d["code"] == "XL_NO_HANDOUT"}
     assert "KV7015-U01-T01" not in missing
     assert [n for n in names if n.endswith(".handout.en.pdf")] == ["KV7015-U01-T01.handout.en.pdf"]
 
@@ -560,15 +574,16 @@ def test_export_handouts_includes_current_ones_and_says_which_are_missing(tree, 
     assert not any(n.endswith("handout.en.pdf") for n in _names(tree / env["zip"]))
 
 
-def test_export_handouts_warns_for_a_stale_one(tree, capsys):
+def test_export_handouts_sends_a_stale_one_named_as_outdated(tree, capsys):
     h = tree / "KV7015/U01/T01/build/handout.en.pdf"
     h.parent.mkdir(parents=True, exist_ok=True)
     h.write_bytes(b"%PDF-1.4 stand-in")
     age(h, 600)  # older than topic.md
     code, env = bcn(capsys, "transfer", str(tree / "KV7015/U01/T01"), "--export", "--handouts")
     assert code == 0, env["diagnostics"]
-    assert not any(n.endswith("handout.en.pdf") for n in _names(tree / env["zip"]))
-    assert [d["topic"] for d in env["diagnostics"] if d["code"] == "XFER_NO_HANDOUT"] == ["KV7015-U01-T01"]
+    names = _names(tree / env["zip"])
+    assert "KV7015-U01-T01.outdated.handout.en.pdf" in names and "KV7015-U01-T01.handout.en.pdf" not in names
+    assert [d["topic"] for d in env["diagnostics"] if d["code"] == "XL_HANDOUT_OUTDATED"] == ["KV7015-U01-T01"]
 
 
 def test_import_ignores_a_handout(tree, tmp_path, capsys):
@@ -577,3 +592,138 @@ def test_import_ignores_a_handout(tree, tmp_path, capsys):
     (back / "KV7015-U01-T01.handout.en.pdf").write_bytes(b"%PDF-1.4 stand-in")
     code, env = bcn(capsys, "transfer", str(tree / "KV7015"), "--import", str(back))
     assert "XFER_UNRECOGNIZED" not in {d["code"] for d in env["diagnostics"]}, env["diagnostics"]
+
+
+# -- choosing what goes in the zip (bcn/handover.py) ----------------------------------------------
+
+def _stocked(tree):
+    """A topic with something for most parts: both scripts, both edit SRTs, an image and its
+    Mandarin version, rendered slides and decks, and module documents in both languages."""
+    t = tree / "KV7015/U01/T01"
+    (t / "topic.zh.md").write_text("zh")
+    (t / "edit").mkdir(exist_ok=True)
+    if not (t / "edit/master.srt").exists():
+        (t / "edit/master.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nHi\n")
+    (t / "edit/master.zh.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\n你好\n")
+    (t / "assets/fig").mkdir(parents=True)
+    (t / "assets/fig/a.png").write_bytes(b"png")
+    (t / "assets/fig/a.zh.png").write_bytes(b"png-zh")
+    for lang in ("en", "zh"):
+        d = t / f"build/slides/{lang}"
+        d.mkdir(parents=True)
+        (d / ("KV7015-U01-T01-s01.png" if lang == "en" else "KV7015-U01-T01-zh-s01.png")).write_bytes(b"p")
+        (t / f"build/deck.{lang}.pdf").write_bytes(b"%PDF")
+    m = tree / "KV7015"
+    (m / "assignment-1.md").write_text("# A\n")
+    (m / "assignment-1.zh.md").write_text("# 甲\n")
+    (m / "reading-list.md").write_text("# Reading\n")
+    (m / "extra-notes.md").write_text("# Notes\n")
+    (m / "build/qti").mkdir(parents=True)
+    (m / "build/qti/KV7015-U01-quiz.zip").write_bytes(b"zip")
+    (m / "build/assignment-1.pdf").write_bytes(b"%PDF")
+    (m / "build/assignment-1-zh.pdf").write_bytes(b"%PDF")
+    return t
+
+
+def _export(capsys, path, *args):
+    code, env = bcn(capsys, "transfer", str(path), "--export", *args)
+    assert code == 0, env["diagnostics"]
+    return env
+
+
+@pytest.mark.parametrize("include,expected,absent", [
+    ("script:en", {"KV7015-U01-T01.md"}, {"KV7015-U01-T01.zh.md"}),
+    ("script:zh", {"KV7015-U01-T01.zh.md"}, {"KV7015-U01-T01.md"}),
+    ("srt_edit", {"KV7015-U01-T01.srt", "KV7015-U01-T01.zh.srt"}, set()),
+    ("assets", {"KV7015-U01-T01-assets/fig/a.png"}, {"KV7015-U01-T01-assets/fig/a.zh.png"}),
+    ("assets_zh", {"KV7015-U01-T01-assets/fig/a.zh.png"}, {"KV7015-U01-T01-assets/fig/a.png"}),
+    ("slide_png:en", {"KV7015-U01-T01-slides-en/KV7015-U01-T01-s01.png"}, {"KV7015-U01-T01-slides-zh/KV7015-U01-T01-zh-s01.png"}),
+    ("deck_pdf", {"KV7015-U01-T01.deck.en.pdf", "KV7015-U01-T01.deck.zh.pdf"}, set()),
+    ("assessments:zh", {"KV7015-assignment-1.zh.md"}, {"KV7015-assignment-1.md"}),
+    ("readinglist", {"KV7015-reading-list.md"}, {"KV7015-course-map.md"}),
+    ("extras:en", {"KV7015-extra-notes.md"}, set()),
+    ("qti", {"KV7015-U01-quiz.zip"}, set()),
+    ("doc_pdf:zh", {"KV7015-assignment-1-zh.pdf"}, {"KV7015-assignment-1.pdf"}),
+])
+def test_each_part_brings_its_own_files(tree, capsys, include, expected, absent):
+    _stocked(tree)
+    names = set(_names(tree / _export(capsys, tree / "KV7015", "--include", include)["zip"]))
+    assert expected <= names and not (absent & names), names
+
+
+def test_presets_and_what_the_translator_preset_records(tree, capsys):
+    from .test_translation import _subtitled
+    t = _subtitled(tree, capsys)
+    _stocked(tree)
+    env = _export(capsys, tree / "KV7015", "--preset", "translator")
+    names = set(_names(tree / env["zip"]))
+    assert {"KV7015-U01-T01.slides.md", "KV7015-U01-T01.en.srt", "KV7015-assignment-1.md", "KV7015-extra-notes.md"} <= names
+    assert not {"KV7015-U01-T01.md", "KV7015-U01-T01.mp4", "KV7015-assignment-1.zh.md", "KV7015-reading-list.md"} & names
+    rec = json.loads((t / "translation.json").read_text())
+    assert {f["name"] for f in rec["exports"][-1]["files"]} >= {"KV7015-U01-T01.slides.md", "KV7015-U01-T01.en.srt"}
+
+    code, env = bcn(capsys, "transfer", str(tree), "--export", "--preset", "backup")
+    assert code == 0, env["diagnostics"]
+    names = set(_names(tree / env["zip"]))
+    assert {"KV7015-U01-T01.md", "KV7015-U01-T01.zh.md", "KV7015-assignment-1.zh.md", "programme.toml"} <= names
+    assert not any(n.endswith((".slides.md", ".deck.en.pdf", "-quiz.zip")) for n in names)
+    assert "full" in env["zip"]
+
+
+def test_backup_state_is_left_out_below_the_root_and_refused_by_name(tree, capsys):
+    env = _export(capsys, tree / "KV7015", "--preset", "backup")
+    assert "programme.toml" not in _names(tree / env["zip"])
+    code, env = bcn(capsys, "transfer", str(tree / "KV7015"), "--export", "--include", "state")
+    assert code != 0 and env["diagnostics"][0]["code"] == "USAGE"
+
+
+def test_a_topic_without_reviewed_subtitles_still_goes_and_is_not_recorded(tree, capsys):
+    t = tree / "KV7015/U01/T01"
+    env = _export(capsys, t, "--preset", "translator")
+    names = set(_names(tree / env["zip"]))
+    assert "KV7015-U01-T01.slides.md" in names and "KV7015-U01-T01.en.srt" not in names
+    assert any(d["code"] == "XL_NOT_READY" and d["level"] == "warn" for d in env["diagnostics"])
+    assert not (t / "translation.json").exists(), "nothing went for translation, so nothing is out"
+
+
+def test_old_exports_are_pruned(tree, capsys):
+    old = tree / "transfer/exports/20200101-000000-KV7015.zip"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"zip")
+    age(old, 2 * 86400)
+    _export(capsys, tree / "KV7015")
+    assert not old.exists()
+
+
+def test_an_import_takes_a_handover_and_a_translators_returns_together(tree, tmp_path, capsys):
+    """One zip: a new topic (placed), a translator's .zh.md (through the translation checks),
+    and our own context and built files (left alone)."""
+    from .test_rules import zh_md
+    from .test_translation import _subtitled
+    _subtitled(tree, capsys)
+    zpath = tmp_path / "mixed.zip"
+    with zipfile.ZipFile(zpath, "w") as z:
+        z.writestr("KV7015-U01-T02.md", topic_md("KV7015-U01-T02", title="Another"))
+        z.writestr("KV7015-U01-T01.zh.md", zh_md())
+        z.writestr("KV7015-U01-T01.en.srt", "1\n00:00:00,000 --> 00:00:01,000\nHi\n")
+        z.writestr("KV7015-U01-T01.slides.md", "# x\n")
+        z.writestr("KV7015-U01-T01.deck.en.pdf", "%PDF")
+        z.writestr("KV7015-U01-T01-slides-en/KV7015-U01-T01-s01.png", "p")
+        z.writestr("manifest.json", "{}")
+    code, env = bcn(capsys, "transfer", str(tree / "KV7015"), "--import", str(zpath))
+    assert (tree / "KV7015/U01/T02/topic.md").is_file()
+    assert (tree / "KV7015/U01/T01/topic.zh.md").read_text().startswith("---")
+    kinds = {r["topic"]: r.get("kind") for r in env["results"]}
+    assert kinds.get("KV7015-U01-T01") == "translation"
+    assert set(env["ignored"]) == {"KV7015-U01-T01.en.srt", "KV7015-U01-T01.slides.md", "KV7015-U01-T01.deck.en.pdf",
+                                   "KV7015-U01-T01-slides-en/KV7015-U01-T01-s01.png"}
+    assert not any(d["code"] in ("XFER_UNRECOGNIZED", "XL_UNKNOWN_FILE") for d in env["diagnostics"])
+
+
+def test_plan_holds_the_topic_a_translators_images_and_diagram_words_go_into(tree, tmp_path, capsys):
+    zpath = tmp_path / "back.zip"
+    with zipfile.ZipFile(zpath, "w") as z:
+        z.writestr("KV7015-U01-T01.images/fig/a.png", "p")
+        z.writestr("KV7015-U01-T02.diagrams.zh.md", "## x\n")
+    code, env = bcn(capsys, "transfer", str(tree), "--import", str(zpath), "--plan")
+    assert env["locks"] == ["KV7015/U01/T01", "KV7015/U01/T02"] and env["full"] is False

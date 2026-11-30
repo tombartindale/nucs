@@ -97,7 +97,6 @@ describe('API contract', () => {
     it('review', async () => check('review', await call('/api/review?path=KV7015')));
     it('sync', async () => check('sync', await call('/api/sync')));
     it('jobs, none yet', async () => check('jobs-empty', await call('/api/jobs')));
-    it('translation list', async () => check('translation', await call('/api/translation')));
     it('prefs', async () => check('prefs', await call('/api/prefs')));
   });
 
@@ -140,9 +139,9 @@ describe('API contract', () => {
     it('unknown job', async () => check('job-unknown', await call('/api/jobs/9999')));
     it('cancel unknown job', async () => check('job-cancel-unknown', await post('/api/jobs/9999/cancel', {})));
     it('empty intake', async () => check('intake-empty', await post('/api/intake', { text: '  ' })));
-    it('import from outside returned/', async () => check('translation-import-outside', await post('/api/translation/import', { source: 'KV7015' })));
+    it('import from outside incoming/', async () => check('transfer-import-outside', await post('/api/transfer/import', { source: 'KV7015' })));
     it('upload that is not a zip', async () => {
-      check('translation-upload-bad', await call('/api/translation/upload?name=x.txt', { method: 'POST', body: 'hello', headers: { Connection: 'close' } }));
+      check('transfer-upload-bad', await call('/api/transfer/upload?name=x.txt', { method: 'POST', body: 'hello', headers: { Connection: 'close' } }));
     });
   });
 

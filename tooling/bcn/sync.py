@@ -56,7 +56,7 @@ FLAT_RULES: list[tuple[str, str]] = [
     (r"{m}-(?P<u>U\d\d)-(?P<t>T\d\d)\.mp4", "{u}/{t}/edit/master.mp4"),
     (r"{m}-(?P<u>U\d\d)-(?P<t>T\d\d)\.srt", "{u}/{t}/edit/master.srt"),
     (r"{m}-(?P<u>U\d\d)-(?P<t>T\d\d)\.zh\.srt", "{u}/{t}/edit/master.zh.srt"),
-    (r"{m}-(?P<u>U\d\d)-(?P<t>T\d\d)-assets/(?P<f>[^/]+)", "{u}/{t}/assets/{f}"),
+    (r"{m}-(?P<u>U\d\d)-(?P<t>T\d\d)-assets/(?P<f>[^/]+(?:/[^/]+)*)", "{u}/{t}/assets/{f}"),
     # A single shared assets/ folder at the top of the batch, with the topic prefix baked
     # into each filename instead of into a per-topic folder name (assets/KV7016-U01-T01-
     # fig-01.png) — a convention bcn doesn't produce itself, but a real one content
@@ -71,7 +71,7 @@ NESTED_RULES: list[tuple[str, str]] = [
     (r"(?P<u>U\d\d)/extra-(?P<x>[A-Za-z0-9_-]+)\.zh\.md", "{u}/extra-{x}.zh.md"),
     (r"(?P<u>U\d\d)/(?P<t>T\d\d)/(?P<f>topic\.md|topic\.zh\.md|review\.json)", "{u}/{t}/{f}"),
     (r"(?P<u>U\d\d)/(?P<t>T\d\d)/edit/(?P<f>master\.mp4|master\.srt|master\.zh\.srt)", "{u}/{t}/edit/{f}"),
-    (r"(?P<u>U\d\d)/(?P<t>T\d\d)/assets/(?P<f>[^/]+)", "{u}/{t}/assets/{f}"),
+    (r"(?P<u>U\d\d)/(?P<t>T\d\d)/assets/(?P<f>[^/]+(?:/[^/]+)*)", "{u}/{t}/assets/{f}"),
     # Images dropped straight into the topic folder (U01/T01/fig-01.png) rather than its assets/.
     (r"(?P<u>U\d\d)/(?P<t>T\d\d)/(?P<f>[^/]+\.(?i:png|jpe?g|gif|svg|webp))", "{u}/{t}/assets/{f}"),
 ]
@@ -98,7 +98,7 @@ PUSH_NAMES: list[tuple[str, str]] = [
     (r"(?P<u>U\d\d)/(?P<t>T\d\d)/edit/master\.mp4", "{m}-{u}-{t}.mp4"),
     (r"(?P<u>U\d\d)/(?P<t>T\d\d)/edit/master\.srt", "{m}-{u}-{t}.srt"),
     (r"(?P<u>U\d\d)/(?P<t>T\d\d)/edit/master\.zh\.srt", "{m}-{u}-{t}.zh.srt"),
-    (r"(?P<u>U\d\d)/(?P<t>T\d\d)/assets/(?P<f>[^/]+)", "{m}-{u}-{t}-assets/{f}"),
+    (r"(?P<u>U\d\d)/(?P<t>T\d\d)/assets/(?P<f>[^/]+(?:/[^/]+)*)", "{m}-{u}-{t}-assets/{f}"),
 ]
 # Media comes from the editor and the translator, not from us: pulled, never pushed back
 # (bcn sync --push only; PUSH_NAMES above may still name these files for other consumers).

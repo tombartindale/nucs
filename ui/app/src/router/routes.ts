@@ -30,7 +30,7 @@ const routes: RouteRecordRaw[] = [
           module: typeof r.query.module === 'string' ? r.query.module : undefined }) },
       { path: 'jobs/:open(\\d+)?', component: () => import('@/pages/JobsPage.vue'), meta: { nav: 'jobs' },
         props: (r: R) => ({ openId: num(r.params.open) }) },
-      { path: 'translation', component: () => import('@/pages/TranslationPage.vue'), meta: { nav: 'translation' } },
+      { path: 'translation', redirect: '/transfer' },  // merged into Transfer
       { path: 'qa', component: () => import('@/pages/QaListPage.vue'), meta: { nav: 'qa' } },
       { path: 'qa/:item(.+)', component: () => import('@/pages/QaReviewPage.vue'), meta: { nav: 'qa' },
         props: (r: R) => ({ item: r.params.item, startAt: num(r.query.t), line: num(r.query.line) }) },
