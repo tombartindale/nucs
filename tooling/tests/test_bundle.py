@@ -83,12 +83,51 @@ def test_create_snapshot_contents_keep_mtimes(tree, capsys, tmp_path):
     with tarfile.open(tmp_path / "in.tgz") as tf:
         names = set(tf.getnames())
     assert {SNAPSHOT_FILE, "programme.toml", "KV7015/course-map.md", "KV7015/U01/T01/topic.md",
-            "KV7015/U01/T01/build/slides/en/a.png", "KV7015/U01/T01/build/bumpers/x.intro.en.mp4"} <= names
+            "KV7015/U01/T01/build/bumpers/x.intro.en.mp4"} <= names
     assert not any(n.endswith("composed.mp4") or ".scratch" in n or ".history" in n or "/out/" in n for n in names)
+    assert "KV7015/U01/T01/build/slides/en/a.png" not in names, "bumpers does not read the slides"
     root = _extract(tmp_path / "in.tgz", tmp_path / "runner")
     assert (root / "KV7015/U01/T01/topic.md").stat().st_mtime == 1_700_000_000.25
     snap = json.loads((root / SNAPSHOT_FILE).read_text())
     assert snap["cmd"] == "bumpers" and snap["topics"] == ["KV7015/U01/T01"] and env["stamp"] == snap["stamp"]
+
+
+def _snapshot_names(capsys, t: Topic, cmd: str, archive: Path) -> set[str]:
+    code, env = bcn(capsys, "bundle", str(t.dir), "create", "--cmd", cmd, "--archive", str(archive))
+    assert code == 0, env["diagnostics"]
+    with tarfile.open(archive) as tf:
+        return {n.removeprefix(t.rel + "/") for n in tf.getnames()}
+
+
+def test_each_command_ships_only_its_inputs_and_outputs(tree, capsys, tmp_path, monkeypatch):
+    t = Topic(tree, "KV7015", "U01", "T01")
+    files = {
+        "topic.zh.md": "zh", "topic (1).md": "a sync conflict copy", "edit/master.srt": "srt",
+        "assets/fig/a.png": "png",
+        "build/validate.json": "{}", "build/validate.zh.json": "{}",
+        "build/render.json": "{}", "build/slides/en/x-s01.png": "png", "build/slides/en-full/x-s01.png": "png",
+        "build/deck.en.pdf": "pdf", "build/deck.en.html": "html", "build/handout.en.pdf": "pdf",
+        "build/bumpers.json": "{}", "build/bumpers/x.intro.en.mp4": "clip", "build/bumpers/x.intro-card.en.png": "png",
+        "build/cues.json": "{}", "build/KV7015-U01-T01.cues.csv": "csv", "build/script.en.pdf": "pdf",
+        "build/compose.json": "{}", "build/subtitles/KV7015-U01-T01.en.srt": "srt",
+    }
+    for rel, text in files.items():
+        (t.dir / rel).parent.mkdir(parents=True, exist_ok=True)
+        (t.dir / rel).write_text(text)
+    common = {"topic.md", "topic.zh.md", "topic (1).md", "edit/master.srt"}
+    render_own = {"build/render.json", "build/slides/en/x-s01.png", "build/slides/en-full/x-s01.png",
+                  "build/deck.en.pdf", "build/deck.en.html", "build/handout.en.pdf"}
+    bumpers_own = {"build/bumpers.json", "build/bumpers/x.intro.en.mp4", "build/bumpers/x.intro-card.en.png"}
+
+    render = {n for n in _snapshot_names(capsys, t, "render", tmp_path / "r.tgz") if not n.startswith(("KV7015/", "."))}
+    assert render - {"programme.toml"} == common | render_own | {
+        "assets/fig/a.png", "build/validate.json", "build/validate.zh.json"}
+    bumpers = {n for n in _snapshot_names(capsys, t, "bumpers", tmp_path / "b.tgz") if not n.startswith(("KV7015/", "."))}
+    assert bumpers - {"programme.toml"} == common | bumpers_own
+
+    monkeypatch.setenv("S3_MEDIA_BUCKET", "b")
+    compose = _snapshot_names(capsys, t, "compose", tmp_path / "c.tgz")
+    assert set(files) <= compose, "compose still gets the whole topic"
 
 
 @pytest.mark.parametrize("name,why", [
@@ -148,6 +187,7 @@ def test_apply_stamps_and_deletes(tree, capsys, tmp_path):
 
 boto3 = pytest.importorskip("boto3")
 moto = pytest.importorskip("moto")
+from .conftest import age  # noqa: E402
 from .test_bumpers import _isolated_theme, _needs_tools  # noqa: E402
 from .test_compose import _build_up_to_cues  # noqa: E402
 from .test_storage import keys, s3  # noqa: E402,F401
@@ -227,3 +267,30 @@ def test_remote_bumpers_round_trip(tree, capsys, tmp_path):
     assert t.bumper("intro", "en").stat().st_size > 0 and t.step_file("bumpers").is_file()
     code, env = bcn(capsys, "bumpers", str(t.dir))
     assert env["results"][0]["skipped"] is True
+
+
+def test_remote_render_round_trip(tree, capsys, tmp_path):
+    """Render's earlier outputs travel, so a slide it removes on the runner is removed here too."""
+    _needs_tools(tree)
+    _isolated_theme(tree)
+    t = Topic(tree, "KV7015", "U01", "T01")
+    bcn(capsys, "validate", str(t.dir))
+    t.slides_dir("en").mkdir(parents=True)
+    stale = t.slides_dir("en") / t.slide_name(99, "en")
+    stale.write_bytes(b"left over from a longer deck")
+    age(stale, 600)
+    code, env = bcn(capsys, "bundle", str(t.dir), "create", "--cmd", "render", "--archive", str(tmp_path / "in.tgz"))
+    assert code == 0, env["diagnostics"]
+    stamp = env["stamp"]
+    rt = Topic(_extract(tmp_path / "in.tgz", tmp_path / "runner"), t.module, t.unit, t.code)
+    code, env = bcn(capsys, "render", str(rt.dir))
+    assert code == 0, env["diagnostics"]
+    code, env = bcn(capsys, "bundle", str(rt.dir), "collect", "--archive", str(tmp_path / "out.tgz"))
+    assert code == 0, env["diagnostics"]
+    assert f"{t.rel}/build/handout.en.pdf" in env["written"]
+    code, env = bcn(capsys, "bundle", str(t.dir), "apply", "--cmd", "render", "--archive", str(tmp_path / "out.tgz"),
+                    "--stamp", repr(stamp))
+    assert code == 0, env["diagnostics"]
+    assert not stale.exists() and t.handout_pdf().is_file() and t.slide_pngs("en", full_bleed=True)
+    code, env = bcn(capsys, "render", str(t.dir))
+    assert env["results"][0]["skipped"] is True, "the applied result counts as fresh here"
