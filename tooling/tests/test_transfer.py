@@ -494,6 +494,36 @@ def test_plan_places_nothing(tree, tmp_path, capsys):
     assert not (tree / "KV7015" / "U01" / "T02").exists()
 
 
+def _locks(capsys, tree, zpath):
+    code, env = bcn(capsys, "transfer", str(tree), "--import", str(zpath), "--plan")
+    assert code == 0, env["diagnostics"]
+    return env["locks"]
+
+
+def test_plan_locks_new_topics_not_their_unit(tree, tmp_path, capsys):
+    # The job runs on the unit (the topics don't exist yet) but holds only the topics it writes,
+    # so a compose running on KV7015/U01/T01 doesn't hold it up.
+    zpath = _zip(tmp_path, "KV7015-U01-T02.md", "KV7015/U01/T02/topic.zh.md", "KV7015-U01-T03.md", "README.txt")
+    assert _plan(capsys, tree, zpath) == "KV7015/U01"
+    assert _locks(capsys, tree, zpath) == ["KV7015/U01/T02", "KV7015/U01/T03"]
+
+
+def test_plan_locks_a_module_file_by_its_own_path(tree, tmp_path, capsys):
+    zpath = _zip(tmp_path, "KV7015-U01-T02.md", "KV7015-course-map.md", "KV7016-U01-T01.md")
+    assert _plan(capsys, tree, zpath) == "."
+    assert _locks(capsys, tree, zpath) == ["KV7015/U01/T02", "KV7015/course-map.md", "KV7016/U01/T01"]
+
+
+def test_import_validates_only_the_topics_it_wrote(tree, tmp_path, capsys):
+    # KV7015/U01/T01 is under the import's target but not in its locks: another job may be on it.
+    zpath = tmp_path / "batch.zip"
+    with zipfile.ZipFile(zpath, "w") as z:
+        z.writestr("KV7015-U01-T02.md", topic_md("KV7015-U01-T02", title="Another"))
+    code, env = bcn(capsys, "transfer", str(tree / "KV7015" / "U01"), "--import", str(zpath))
+    assert code == 0, env["diagnostics"]
+    assert {v["topic"] for v in env["validated"]} == {"KV7015-U01-T02"}
+
+
 def test_import_validates_only_topics_within_its_target(tree, tmp_path, capsys):
     # A sibling topic outside the import's target may be mid-write by another job; it must not be read.
     (tree / "KV7015" / "U02" / "T01").mkdir(parents=True)

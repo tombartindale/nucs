@@ -6,10 +6,14 @@
 // Claims are serialised with a transaction-scoped advisory lock: the overlap check reads
 // every running row and then locks a queued one, and without the lock two claimers doing
 // that at the same moment could each see "no overlap" and start jobs on the same topic.
+//
+// A local job waiting on a topic goes before any remote job on it. Otherwise runners, which
+// claim again the moment they finish, would keep something under a programme- or module-wide
+// local job (an import) running until the whole remote queue had drained.
 import type { AnyEnvelope } from '@beacon/shared';
 import type { EventBus } from './bus.js';
 import type { DB, JobRow } from './db.js';
-import { overlaps, summaryFromRow } from './jobs.js';
+import { lockedBy, overlaps, summaryFromRow } from './jobs.js';
 import { now } from './util.js';
 
 export const LOG_LINES = 400;
@@ -36,13 +40,19 @@ export async function claimNext(db: DB, claimer: Claimer): Promise<JobRow | unde
     // Every currently-running row (from any worker or runner) counts toward the overlap
     // check, so two claimers never touch the same topic even though neither can see the
     // other's in-memory state.
-    const busyRes = await client.query<{ targets: string }>("SELECT targets FROM jobs WHERE state='running'");
-    const busyTargets = busyRes.rows.flatMap((r) => JSON.parse(r.targets) as string[]);
+    // What a job holds is its locks when it has them (an import holds only the topics it
+    // writes, an export nothing), else its targets.
+    const busyRes = await client.query<{ targets: string; locks: string | null }>("SELECT targets, locks FROM jobs WHERE state='running'");
+    const busyTargets = busyRes.rows.flatMap(lockedBy);
+    if (claimer.pool === 'remote') {
+      const waiting = await client.query<{ targets: string; locks: string | null }>(
+        "SELECT targets, locks FROM jobs WHERE state='queued' AND pool='local'");
+      busyTargets.push(...waiting.rows.flatMap(lockedBy));
+    }
     const queuedRes = await client.query<JobRow>(
       "SELECT * FROM jobs WHERE state='queued' AND pool=$1 ORDER BY id FOR UPDATE SKIP LOCKED", [claimer.pool]);
     const row = queuedRes.rows.find((r) => {
-      const targets = JSON.parse(r.targets) as string[];
-      return !targets.some((a) => busyTargets.some((b) => overlaps(a, b))) && (claimer.accept?.(r) ?? true);
+      return !lockedBy(r).some((a) => busyTargets.some((b) => overlaps(a, b))) && (claimer.accept?.(r) ?? true);
     });
     let claimed: JobRow | undefined;
     if (row) {
@@ -83,6 +93,9 @@ export async function finishJob(db: DB, bus: EventBus, id: number, f: Finish): P
      WHERE id=$7 RETURNING *`,
     [now(), f.state, f.exitCode, f.durationMs, f.envelopes.length ? JSON.stringify(f.envelopes) : null, log.join('\n'), id]);
   if (res.rows[0]) bus.publish({ type: 'job', job: summaryFromRow(res.rows[0]) });
+  // A job this one was holding back can start now; without the wake a local worker would
+  // only notice on its next poll, by which time a runner has usually claimed again.
+  bus.publish({ type: 'job-wake' });
 }
 
 /** Local jobs left 'running' by a worker that stopped heartbeating (crashed, killed, OOM). */

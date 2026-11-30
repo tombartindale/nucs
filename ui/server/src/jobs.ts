@@ -116,17 +116,35 @@ export const WAKE_CHANNEL = 'beacon:jobs:wake';
 export interface Placement { pool: 'local' | 'remote'; requires: string[] }
 export const LOCAL: Placement = { pool: 'local', requires: [] };
 
+/** What a job holds against other jobs (see claimNext): the paths it may write. By default
+ *  its targets. A job that writes nothing in the tree (an export, a check-only import)
+ *  holds nothing, so it neither waits for other jobs nor makes them wait. `locks`, when
+ *  given, names exactly what it writes, which may be narrower than where it runs (an import
+ *  creating new topics runs on their unit but holds only the new topics). */
+export function jobLocks(command: string, targets: string[], args: JobArgs, locks?: string[]): string[] | null {
+  if (args.export && (command === 'transfer' || command === 'translation')) return [];
+  if (args.dry_run && (command === 'transfer' || command === 'intake')) return [];
+  return locks ?? null;
+}
+
+/** The paths a queued or running row holds. */
+export function lockedBy(row: Pick<JobRow, 'locks' | 'targets'>): string[] {
+  return JSON.parse(row.locks ?? row.targets) as string[];
+}
+
 export class JobQueue {
   constructor(private db: DB, private bus: EventBus) {}
 
   async submit(command: string, targets: string[], args: JobArgs, label: string, by: string,
-    placement: Placement = LOCAL): Promise<JobSummary> {
+    placement: Placement = LOCAL, locks?: string[]): Promise<JobSummary> {
     validateArgs(command, targets, args);
+    const held = jobLocks(command, targets, args, locks);
     const created = now();
     const res = await this.db.pool.query<{ id: number }>(
-      `INSERT INTO jobs(created, by, command, label, targets, args, state, pool, requires)
-       VALUES($1,$2,$3,$4,$5,$6, 'queued', $7, $8) RETURNING id`,
-      [created, by, command, label, JSON.stringify(targets), JSON.stringify(args), placement.pool, JSON.stringify(placement.requires)]);
+      `INSERT INTO jobs(created, by, command, label, targets, args, state, pool, requires, locks)
+       VALUES($1,$2,$3,$4,$5,$6, 'queued', $7, $8, $9) RETURNING id`,
+      [created, by, command, label, JSON.stringify(targets), JSON.stringify(args), placement.pool, JSON.stringify(placement.requires),
+        held === null ? null : JSON.stringify(held)]);
     const row = await this.getRow(res.rows[0].id);
     const summary = summaryFromRow(row!);
     this.publish(summary);

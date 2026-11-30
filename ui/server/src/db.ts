@@ -44,6 +44,7 @@ ALTER TABLE jobs ADD COLUMN IF NOT EXISTS runner_id TEXT;
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS runner_name TEXT;
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS lease_expires_at TEXT;               -- a remote job not reported on by then is interrupted
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS snapshot_stamp DOUBLE PRECISION;     -- bcn bundle create's stamp, for apply
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS locks TEXT;                          -- JSON: what it holds in the queue; NULL = its targets
 CREATE TABLE IF NOT EXISTS runners (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -163,6 +164,8 @@ export interface JobRow {
   cancel_requested: boolean; worker_id: string | null;
   pool: string; requires: string; runner_id: string | null; runner_name: string | null;
   lease_expires_at: string | null; snapshot_stamp: number | null;
+  /** JSON list of the paths the job holds against other jobs; null holds its targets. */
+  locks: string | null;
 }
 
 export interface RunnerRow {
