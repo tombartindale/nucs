@@ -33,7 +33,7 @@ const PARTS: Part[] = [
   { id: 'assets', group: 'Images', label: 'Originals', help: "every file in each topic's assets/ folder" },
   { id: 'assets_zh', group: 'Images', label: 'Mandarin versions', help: 'the translated images already in' },
   { id: 'images', group: 'Images', label: 'To translate', help: 'the images the slides show, in <topic>.images/, to translate or remake' },
-  { id: 'diagrams', group: 'Images', label: 'Diagram words', help: 'the words of each SVG diagram, numbered, in <topic>.diagrams.md' },
+  { id: 'diagrams', group: 'Images', label: 'Diagram words', help: 'the words of each SVG diagram, one numbered line per label, in <topic>.diagrams.md' },
   { id: 'video_edit', group: 'Video', label: 'Edited video', help: "edit/master.mp4, the editor's cut" },
   { id: 'video_final', group: 'Video', label: 'Finished video', help: 'the composed video, every layout', langs: BOTH },
   { id: 'coursemap', group: 'Module documents', label: 'Course map', help: 'course-map.md and the asset requests' },

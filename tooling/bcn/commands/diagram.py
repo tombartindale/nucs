@@ -53,9 +53,9 @@ def add_args(p: argparse.ArgumentParser) -> None:
 def _listing(t: Topic, r: TopicResult) -> None:
     diagrams = text_diagrams(t)
     svgs = {f"assets/{rel}" for rel, _ in diagrams}
-    r.extra["diagrams"] = [{"path": f"assets/{rel}", "words": words} for rel, words in diagrams]
+    r.extra["diagrams"] = [{"path": f"assets/{rel}", "words": [p.text for p in phrases]} for rel, phrases in diagrams]
     r.extra["other_images"] = [rel for rel in t.slide_images() if rel not in svgs]
-    r.extra["diagrams_md"] = diagrams_file(t, diagrams) if diagrams else None
+    r.extra["diagrams_md"] = diagrams_file(t, diagrams) if any(phrases for _, phrases in diagrams) else None
 
 
 def _root_attrs(svg: bytes) -> dict[str, str]:
@@ -94,6 +94,13 @@ def _checks(svg: bytes, t: Topic, file: str) -> list[Diagnostic]:
     if (w and w > MAX_W) or (h and h > MAX_H):
         out.append(Diagnostic("DIAGRAM_LAYOUT", f"The <svg> is {w or '?'}x{h or '?'}; diagrams are drawn at {MAX_W}x{MAX_H} or smaller.",
                               level="warn", **where))
+    try:
+        piped = diagram.with_pipes(svg)
+    except diagram.DiagramError:
+        piped = []
+    if piped:
+        out.append(Diagnostic("DIAGRAM_LAYOUT", "A label has a | in it, which diagrams.md uses to mark a line break: the "
+                              "translator's text would be split there.", level="warn", **where))
     if re.search(rb"<(\w+:)?(foreignObject|image)\b", svg):
         out.append(Diagnostic("DIAGRAM_LAYOUT", "The SVG embeds an image or HTML (<image> or <foreignObject>): any words in it "
                               "are not live text and will not be translated.", level="warn", **where))
@@ -141,10 +148,11 @@ def run(args: argparse.Namespace, env: Envelope, target: Target) -> None:
         raise Fail("DIAGRAM_INVALID", f"The SVG is {len(svg) // 1024} KB; a diagram is a few KB of text, so this is likely an embedded image.", topic=t.id)
     diags = _checks(svg, t, svg_rel)  # raises DIAGRAM_INVALID for something that is not an SVG
     try:
-        words = diagram.strings(svg)
+        phrases = diagram.phrases(svg)
     except diagram.DiagramError as e:
         raise Fail("DIAGRAM_INVALID", f"bcn cannot read the SVG's text: {e}", topic=t.id) from None
-    if not words:
+    words = [p.text for p in phrases if p.translatable]
+    if not phrases:
         raise Fail("DIAGRAM_NO_TEXT", "The SVG has no live text: its words are outlines or paths, so it could only be translated by redrawing.",
                    topic=t.id, hint="Draw every label as a <text> element.")
 

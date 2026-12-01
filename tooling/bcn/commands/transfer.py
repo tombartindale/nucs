@@ -202,7 +202,7 @@ def _export(env: Envelope, target: Target, want: "handover.Want", nested: bool, 
                             digest, size = hashlib.sha256(e.data or b"").hexdigest(), len(e.data or b"")
                         manifest_files.append({"module": e.module, "name": e.name, "sha256": digest})
                         if e.topic and e.record:
-                            sent.setdefault(e.topic, []).append({"topic": e.topic, "name": e.record, "bytes": size, "sha256": digest})
+                            sent.setdefault(e.topic, []).append({"topic": e.topic, "name": e.record, "bytes": size, "sha256": digest, **(e.meta or {})})
                         tp.update(100, "zipped")
                 prog.done()
                 manifest = {"batch": batch, "created": created, "scope": target.rel, "nested": nested, "full": full,

@@ -438,6 +438,7 @@ def test_status_calls_a_render_stale_when_its_handout_is_older_than_the_script(t
 
 DIAGRAM = b'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">
   <text x="10" y="20">Input data</text>
+  <text x="150" y="90">35</text>
   <text x="10" y="60"><tspan x="10">Hidden</tspan><tspan x="10" dy="12">layer</tspan></text>
 </svg>'''
 
@@ -462,7 +463,9 @@ def test_export_sends_a_diagrams_words_numbered(tree, capsys):
         text = z.read(f"{tid}.diagrams.md").decode()
         names = z.namelist()
         manifest = json.loads(z.read(f"manifest.json"))
-    assert "## fig/pipeline.svg\n\n1. Input data\n2. Hidden\n3. layer\n" in text
+    # One line per <text>, numbered by its place in the SVG: the figure (2) is not sent.
+    assert "## fig/pipeline.svg\n\n1. Input data\n3. Hidden | layer\n" in text and "35" not in text
+    assert "A | marks a line break" in text
     assert "outlined" not in text, "no live text: it goes as an image instead"
     assert f"{tid}.images/outlined.svg" in names and f"{tid}.images/fig/pipeline.svg" in names
     assert any(d["code"] == "XL_DIAGRAM_NO_TEXT" and d["file"] == "assets/outlined.svg" for d in env["diagnostics"])
@@ -470,16 +473,20 @@ def test_export_sends_a_diagrams_words_numbered(tree, capsys):
 
 
 def test_import_builds_the_mandarin_diagram_from_its_translated_words(tree, tmp_path, capsys):
-    from bcn.diagram import strings
+    from bcn.diagram import phrases
     t = _diagram_topic(tree, capsys)
     tid = "KV7015-U01-T01"
     code, env = bcn(capsys, "translation", str(t), "--export")
     back = tmp_path / "back"
     back.mkdir()
-    (back / f"{tid}.diagrams.zh.md").write_text(f"# {tid} — 图表文字\n\n## fig/pipeline.svg\n\n1. 输入数据\n2. 隐藏\n3. 层\n")
+    # Lines come back by number, in any order; the translation decides the label's lines.
+    (back / f"{tid}.diagrams.zh.md").write_text(f"# {tid} — 图表文字\n\n## fig/pipeline.svg\n\n3. 隐藏层\n1. 输入 | 数据\n")
     code, env = bcn(capsys, "translation", str(t), "--import", str(back))
     zh = (t / "assets/fig/pipeline.zh.svg").read_bytes()
-    assert strings(zh) == ["输入数据", "隐藏", "层"]
+    assert [p.text for p in phrases(zh)] == ["输入 | 数据", "35", "隐藏层"]
+    assert '<text x="10" y="20"><tspan x="10">输入</tspan><tspan x="10" dy="1.2em">数据</tspan></text>'.encode() in zh
+    assert '<tspan x="10">隐藏层</tspan></text>'.encode() in zh, "the spare line is dropped"
+    assert b'<text x="150" y="90">35</text>' in zh
     assert env["results"][0]["images"] == {"fig/pipeline.svg": "placed"}
     assert not env["return_to_translator"]
     code, env = bcn(capsys, "status", str(t))
@@ -487,10 +494,31 @@ def test_import_builds_the_mandarin_diagram_from_its_translated_words(tree, tmp_
     assert {"path": "assets/outlined.svg", "translated": False, "text": False} in env["results"][0]["slide_images"]
 
 
+def test_import_reads_a_diagrams_file_sent_in_the_first_format(tree, tmp_path, capsys):
+    """A diagrams.md exported before the format was recorded numbered every run of text in
+    order (figures included): what comes back for it still lands in the right place."""
+    from bcn.diagram import strings
+    t = _diagram_topic(tree, capsys)
+    tid = "KV7015-U01-T01"
+    bcn(capsys, "translation", str(t), "--export")
+    rec_path = next(t.glob("**/translation.json"))
+    rec = json.loads(rec_path.read_text())
+    sent = [f for f in rec["exports"][-1]["files"] if f["name"] == f"{tid}.diagrams.md"]
+    assert [f.pop("format") for f in sent] == [2], "the export records the format it sent"
+    rec_path.write_text(json.dumps(rec))
+    back = tmp_path / "back"
+    back.mkdir()
+    (back / f"{tid}.diagrams.zh.md").write_text("## fig/pipeline.svg\n\n1. 输入数据\n2. 35\n3. 隐藏\n4. 层\n")
+    code, env = bcn(capsys, "translation", str(t), "--import", str(back))
+    assert not env["return_to_translator"]
+    assert strings((t / "assets/fig/pipeline.zh.svg").read_bytes()) == ["输入数据", "35", "隐藏", "层"]
+
+
 @pytest.mark.parametrize("body,why", [
-    ("1. 输入数据\n2. 隐藏\n", "3 numbered lines"),
-    ("1. 输入数据\n3. 层\n2. 隐藏\n", "3 numbered lines"),
-    ("1. 输入数据\n2.\n3. 层\n", "line 2 is empty"),
+    ("1. 输入数据\n", "2 numbered lines (1, 3)"),
+    ("1. 输入数据\n2. 35\n3. 隐藏层\n", "2 numbered lines (1, 3)"),
+    ("1. 输入数据\n3. 隐藏层\n3. 隐藏层\n", "2 numbered lines (1, 3)"),
+    ("1. 输入数据\n3. |\n", "line 3 is empty"),
 ])
 def test_import_refuses_a_diagram_whose_lines_dont_match(tree, tmp_path, capsys, body, why):
     t = _diagram_topic(tree, capsys)
@@ -512,7 +540,7 @@ def test_import_refuses_words_for_a_diagram_changed_since_it_was_sent(tree, tmp_
     (t / "assets/fig/pipeline.svg").write_bytes(DIAGRAM.replace(b"Input data", b"Raw input"))
     back = tmp_path / "back"
     back.mkdir()
-    (back / f"{tid}.diagrams.zh.md").write_text("## fig/pipeline.svg\n\n1. 输入数据\n2. 隐藏\n3. 层\n")
+    (back / f"{tid}.diagrams.zh.md").write_text("## fig/pipeline.svg\n\n1. 输入数据\n3. 隐藏层\n")
     code, env = bcn(capsys, "translation", str(t), "--import", str(back))
     assert not (t / "assets/fig/pipeline.zh.svg").exists()
     assert [x["code"] for x in env["return_to_translator"]] == ["XL_DIAGRAM_CHANGED"]

@@ -49,7 +49,7 @@ PARTS: list[Part] = [
     Part("assets", "Images", "Originals", "every file in each topic's assets/ folder"),
     Part("assets_zh", "Images", "Mandarin versions", "the translated images already in (assets/*.zh.*)"),
     Part("images", "Images", "To translate", "the images the slides show, in <topic>.images/, to translate or remake"),
-    Part("diagrams", "Images", "Diagram words", "the words of each SVG diagram, numbered, in <topic>.diagrams.md"),
+    Part("diagrams", "Images", "Diagram words", "the words of each SVG diagram, one numbered line per label, in <topic>.diagrams.md"),
     Part("video_edit", "Video", "Edited video", "edit/master.mp4, the editor's cut"),
     Part("video_final", "Video", "Finished video", "the composed video, every layout", LANGS),
     Part("coursemap", "Module documents", "Course map", "course-map.md and the asset requests (assets.md)"),
@@ -127,6 +127,7 @@ class Entry:
     module: str | None
     topic: str | None = None  # for a translator part: the topic it belongs to
     record: str | None = None  # its name in the topic's translation.json export record
+    meta: dict | None = None   # more for that record (a diagrams.md's format)
 
 
 @dataclass
@@ -231,9 +232,9 @@ def _topic_entries(t: Topic, want: Want, nested: bool, plan: Plan, env: Envelope
     if _has(want, "images") or _has(want, "diagrams"):
         diagrams = xl.text_diagrams(t) if en.is_file() else []
         texts = {d for d, _ in diagrams}
-        if _has(want, "diagrams") and diagrams:
+        if _has(want, "diagrams") and any(phrases for _, phrases in diagrams):
             add(Entry(None, xl.diagrams_file(t, diagrams).encode("utf-8"), _topic_name(t, nested, xl.DIAGRAMS_SUFFIX, f"{t.id}{xl.DIAGRAMS_SUFFIX}"),
-                      m, t.id, f"{t.id}{xl.DIAGRAMS_SUFFIX}"))
+                      m, t.id, f"{t.id}{xl.DIAGRAMS_SUFFIX}", {"format": xl.DIAGRAMS_FORMAT}))
         for rel in t.slide_images() if en.is_file() else []:
             inner = rel.removeprefix("assets/")
             if rel.lower().endswith(".svg") and inner not in texts:

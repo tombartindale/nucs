@@ -54,7 +54,7 @@ def test_svg_replaces_the_png_on_every_slide_and_its_words_go_to_the_translator(
     assert code == 0, env["diagnostics"]
     assert "DIAGRAM_SAVED" in codes(env) and "DIAGRAM_LAYOUT" not in codes(env)
     r = env["results"][0]
-    assert r["svg"] == "assets/funnel.svg" and r["words"] == ["Broad topic", "Focused", "question"]
+    assert r["svg"] == "assets/funnel.svg" and r["words"] == ["Broad topic", "Focused | question"]
     assert (t.dir / "assets/funnel.svg").read_text() == SVG
     assert (t.dir / "assets/funnel.png").is_file()  # kept, just no longer shown
     for name in ("topic.md", "topic.zh.md"):
@@ -63,9 +63,9 @@ def test_svg_replaces_the_png_on_every_slide_and_its_words_go_to_the_translator(
         assert "![A funnel](assets/funnel.svg)" in text and '![The funnel again](assets/funnel.svg "Funnel")' in text
         assert "![A photo](assets/photo.png)" in text
     assert len(list((t.dir / ".history").glob("topic*.md"))) == 2
-    # What bcn translation will send: the diagram's words, numbered.
-    assert text_diagrams(t) == [("funnel.svg", ["Broad topic", "Focused", "question"])]
-    assert "1. Broad topic" in r["diagrams_md"] and r["other_images"] == ["assets/photo.png"]
+    # What bcn translation will send: one numbered line per <text>, a | where a label breaks.
+    assert [(rel, [p.text for p in ps]) for rel, ps in text_diagrams(t)] == [("funnel.svg", ["Broad topic", "Focused | question"])]
+    assert "1. Broad topic\n2. Focused | question\n" in r["diagrams_md"] and "A | marks a line break" in r["diagrams_md"] and r["other_images"] == ["assets/photo.png"]
 
 
 def test_refuses_what_could_not_be_translated_by_its_words(tree, capsys, tmp_path):

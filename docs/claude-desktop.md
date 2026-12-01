@@ -50,7 +50,7 @@ The prompts are listed in Claude Desktop's **+** menu under NUCS.
 | `get_topic_source(topic, lang)` | no | The raw `topic.md` or `topic.zh.md` |
 | `get_slide_image(topic, path, lang)` | no | An image a slide shows (`assets/…`), as a picture Claude can see; with `zh`, the translator's version when there is one. SVG diagrams come back as their source. |
 | `get_rendered_slide(topic, slide, lang)` | no | One slide as NUCS rendered it, once the topic has been rendered |
-| `get_diagram_words(topic)` | no | The topic's SVG diagrams with the words the translator gets (the exact `<topic>.diagrams.md`), and the images that aren't diagrams |
+| `get_diagram_words(topic)` | no | The topic's SVG diagrams with the words the translator gets, one phrase per label with ` | ` where it breaks and figures-only labels (tick values) left out (the exact `<topic>.diagrams.md`), and the images that aren't diagrams |
 | `save_diagram_svg(topic, image, svg, replace?)` | yes | Saves an SVG Claude drew in place of a PNG figure: `assets/<name>.svg`, with the slides in `topic.md` and `topic.zh.md` pointed at it. The PNG stays on disk; the old scripts go to `.history/`. Refuses an SVG without live text, and won't overwrite a different SVG unless you agree. Call it again with the SVG's name to revise a diagram. |
 | `read_document(path)` | no | The course map, asset requests, reading list, an assignment or an activity (English or Mandarin) |
 | `get_subtitles(topic, lang)` | no | The SRT text: the aligned version if one exists, otherwise the editor's |

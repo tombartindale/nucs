@@ -57,23 +57,31 @@ _SECTION = re.compile(r"^##\s+(.+?)\s*$")
 _NUMBERED = re.compile(r"^\s*(\d+)\.(?:\s+(.*?))?\s*$")
 
 
-def text_diagrams(t: Topic) -> list[tuple[str, list[str]]]:
-    """(path under assets/, its words) for each slide image that is an SVG with live text."""
+def text_diagrams(t: Topic) -> list[tuple[str, list[diagram.Phrase]]]:
+    """(path under assets/, the phrases a translator gets) for each slide image that is an SVG
+    with live text. A diagram whose text is all figures has no phrases, and still is not sent
+    as an image: there is nothing in it to translate."""
     out = []
     for rel in t.slide_images():
         if rel.lower().endswith(".svg"):
             data = (t.dir / rel).read_bytes()
             if diagram.has_text(data):
-                out.append((rel.removeprefix("assets/"), [" ".join(w.split()) for w in diagram.strings(data)]))
+                out.append((rel.removeprefix("assets/"), diagram.to_translate(data)))
     return out
 
 
-def diagrams_file(t: Topic, diagrams: list[tuple[str, list[str]]]) -> str:
-    """<topic_id>.diagrams.md: one section per diagram, one numbered line per piece of text."""
-    lines = [f"# {t.id} — diagram text", "",
-             "Translate the words after each number. Keep every ## heading and every number exactly as they are.", ""]
-    for rel, words in diagrams:
-        lines += [f"## {rel}", ""] + [f"{i}. {w}" for i, w in enumerate(words, 1)] + [""]
+DIAGRAMS_FORMAT = 2  # one numbered line per <text>, numbered by its place in the SVG (diagram.py)
+DIAGRAMS_INTRO = ("Translate the words after each number. Keep every ## heading and every number exactly as they are. "
+                  f"A | marks a line break. You may move it, add one or remove it. Some numbers are skipped: those "
+                  "labels are figures and stay as they are.")
+
+
+def diagrams_file(t: Topic, diagrams: list[tuple[str, list[diagram.Phrase]]]) -> str:
+    """<topic_id>.diagrams.md: one section per diagram, one numbered line per <text> to translate."""
+    lines = [f"# {t.id} — diagram text", "", DIAGRAMS_INTRO, ""]
+    for rel, phrases in diagrams:
+        if phrases:
+            lines += [f"## {rel}", ""] + [f"{p.number}. {p.text}" for p in phrases] + [""]
     return "\n".join(lines)
 
 
@@ -160,7 +168,8 @@ RETURN_INSTRUCTIONS = (
     "an image returned unchanged, or not returned, keeps the English. "
     "The exception is a diagram listed in <topic_id>.diagrams.md: its words are there, numbered, and "
     "the diagram is built from them, so do not edit that image. Return <topic_id>.diagrams.zh.md with "
-    "every ## heading and number unchanged and the words after each number translated."
+    "every ## heading and number unchanged and the words after each number translated; a | marks a "
+    "line break, which may be moved, added or removed."
 )
 
 
@@ -243,6 +252,17 @@ def _sent_sha(t: Topic, rel: str) -> str | None:
     return None
 
 
+def _sent_format(t: Topic) -> int:
+    """The format of the latest <topic_id>.diagrams.md sent (translation.json). One sent before
+    the format was recorded numbered every run of text in order (diagram.strings)."""
+    rec = fsutil.read_json(t.translation_file) or {}
+    for export in reversed(rec.get("exports", [])):
+        for f in export.get("files", []):
+            if f.get("name") == f"{t.id}{DIAGRAMS_SUFFIX}":
+                return int(f.get("format") or 1)
+    return DIAGRAMS_FORMAT
+
+
 def _place_diagrams(t: Topic, r: TopicResult, returned: Path) -> dict[str, str]:
     """Each diagram in a returned <topic_id>.diagrams.zh.md, built from its English SVG with the
     translated words swapped in, as assets/<name>.zh.svg. A diagram whose numbered lines don't
@@ -251,6 +271,7 @@ def _place_diagrams(t: Topic, r: TopicResult, returned: Path) -> dict[str, str]:
     name = returned.name
     sections = parse_diagrams_file(returned.read_text(encoding="utf-8", errors="replace"))
     current = dict(text_diagrams(t))
+    fmt = _sent_format(t)  # translations map back by each <text>'s number, or (format 1) by order
     for rel, lines in sorted(sections.items()):
         def refuse(code: str, msg: str, hint: str) -> None:
             r.diagnostics.append(Diagnostic(code, f"{name}, {rel}: {msg}", topic=t.id, lang="zh", file=name, level="error", hint=hint))
@@ -265,20 +286,27 @@ def _place_diagrams(t: Topic, r: TopicResult, returned: Path) -> dict[str, str]:
             refuse("XL_DIAGRAM_CHANGED", "the English diagram has changed since it was sent, so its words may no longer line up.",
                    "Export the topic again and send the new diagram text.")
             continue
-        want = len(current[rel])
+        legacy = fmt < DIAGRAMS_FORMAT
+        expected = list(range(1, len(diagram.strings(en)) + 1)) if legacy else [p.number for p in current[rel]]
         numbers = [n for n, _ in lines]
-        if numbers != list(range(1, want + 1)):
-            refuse("XL_DIAGRAM_PARITY", f"the English has {want} numbered lines (1 to {want}); the translation has "
-                   f"{len(lines)} ({', '.join(map(str, numbers[:8]))}{'…' if len(numbers) > 8 else ''}).",
+        if (numbers if legacy else sorted(numbers)) != expected:
+            refuse("XL_DIAGRAM_PARITY", f"the English has {len(expected)} numbered lines ({_numbers(expected)}); the translation "
+                   f"has {len(lines)} ({_numbers(numbers)}).",
+                   "Every numbered line must come back, with its number unchanged." if not legacy else
                    "Every numbered line must come back, in order, with its number unchanged.")
             continue
-        blank = [n for n, w in lines if not w.strip()]
+        blank = [n for n, w in lines if not w.replace("|", "").strip()]
         if blank:
             refuse("XL_DIAGRAM_PARITY", f"line{'s' if len(blank) > 1 else ''} {', '.join(map(str, blank))} "
                    f"{'are' if len(blank) > 1 else 'is'} empty.", "Translate every numbered line.")
             continue
-        actions[rel] = _place_zh(t, r, rel, diagram.apply_strings(en, [w for _, w in lines]))
+        built = diagram.apply_strings(en, [w for _, w in lines]) if legacy else diagram.apply_phrases(en, dict(lines))
+        actions[rel] = _place_zh(t, r, rel, built)
     return actions
+
+
+def _numbers(ns: list[int]) -> str:
+    return f"{', '.join(map(str, ns[:8]))}{'…' if len(ns) > 8 else ''}" if ns else "none"
 
 
 def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace) -> None:

@@ -237,9 +237,10 @@ function buildServer(call: Call, fetchFile: FetchFile): McpServer {
   // -- diagrams ----------------------------------------------------------------------------------
   s.registerTool('get_diagram_words', {
     title: 'Diagrams and their words',
-    description: "A topic's slide images split into SVG diagrams with live text (each with the words a translator gets) and the other "
-      + 'images (PNG/JPEG figures, whose words if any are baked into the pixels and could only be redrawn). diagrams_md is exactly the '
-      + '<topic id>.diagrams.md that goes to the translator in the Transfer export.',
+    description: "A topic's slide images split into SVG diagrams with live text (each with the words a translator gets: one phrase per "
+      + '<text>, its lines joined by " | ", figures-only labels such as tick values left out) and the other images (PNG/JPEG figures, '
+      + 'whose words if any are baked into the pixels and could only be redrawn). diagrams_md is exactly the <topic id>.diagrams.md that '
+      + 'goes to the translator in the Transfer export, each line numbered by its <text> element\'s place in the SVG.',
     inputSchema: { topic: TOPIC_ID },
     annotations: { readOnlyHint: true },
   }, tool(async ({ topic }: { topic: string }) => {
@@ -252,7 +253,9 @@ function buildServer(call: Call, fetchFile: FetchFile): McpServer {
     description: 'Saves an SVG you drew to replace one of a topic\'s PNG/JPEG figures: it is stored as assets/<same name>.svg and every slide '
       + 'showing the image (in topic.md and topic.zh.md) is pointed at it; the old image stays on disk and the replaced scripts are kept in '
       + 'history. NUCS refuses an SVG without live <text> (it could not be translated by its words). Draw it to the diagram rules: every '
-      + 'label a <text> element (a <tspan> per line), never outlines, paths or <foreignObject> for words; one style per label; about a '
+      + 'label one <text> element, never outlines, paths or <foreignObject> for words; a label on several lines is fine as a <tspan> '
+      + 'per line inside that one <text>, but never split one phrase across separate <text> elements (the translator gets each <text> '
+      + 'as one phrase, and Chinese word order needs the whole phrase); no | in a label; one style per label; about a '
       + 'third spare width around each label (Chinese is wider); short labels; a viewBox with width and height 1200x600 or smaller; '
       + 'font-size 24 or more; font-family sans-serif. Show the person the diagram and its words before saving. To revise a diagram '
       + 'already saved, call this again with image as the SVG (assets/funnel.svg) or the image it replaced. If an SVG of that name '
