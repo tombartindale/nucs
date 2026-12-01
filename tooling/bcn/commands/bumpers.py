@@ -135,6 +135,22 @@ def _video_args(d: dict, seconds: float, fade: float, background: str, still: st
             "-r", str(fps), "-c:a", "aac", "-b:a", d["audio_bitrate"], "-ar", "48000", "-ac", "2", "-movflags", "+faststart"]
 
 
+def _title(src: Path, t: Topic) -> str:
+    return str(parse(src, src.name, t.id).front.get("title", "")).strip()
+
+
+def title_unchanged(t: Topic, lang: str) -> bool:
+    """The bumpers were last built from the title the script has now. They show nothing else of
+    the script, so any other edit to it (a slide, an image) leaves them current."""
+    prev = fsutil.read_json(t.step_file("bumpers", lang)) or {}
+    built = (prev.get("results") or [{}])[0].get("title")
+    src = t.src(lang)
+    try:
+        return bool(prev.get("ok")) and built is not None and src.is_file() and built == _title(src, t)
+    except Exception:  # noqa: BLE001 - a script that does not parse is not current
+        return False
+
+
 def bumpers_topic(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, lang: str, theme_flag: str | None,
                   force: bool) -> None:
     src = t.src(lang)
@@ -160,10 +176,12 @@ def bumpers_topic(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, lang
     outputs = [p for paths in targets.values() for p in paths.values()]
     # The single shared card from before intro and outro had cards of their own.
     old_card = t.build / "bumpers" / f"{t.id}.card.{lang}.png"
-    inputs = [src, t.root / "programme.toml", *theme.files(), *theme.bumper_media()]
-    if not old_card.exists() and try_skip(t, r, "bumpers", lang, outputs, inputs, force):
+    inputs = [t.root / "programme.toml", *theme.files(), *theme.bumper_media()]
+    # The script counts as an input only through its title (see title_unchanged).
+    if not old_card.exists() and try_skip(t, r, "bumpers", lang, outputs,
+                                          inputs if title_unchanged(t, lang) else [src, *inputs], force):
         return
-    title = str(parse(src, src.name, t.id).front.get("title", "")).strip()
+    title = _title(src, t)
     if not title:
         raise Fail("BUMPER_NO_TITLE", f"{src.name} has no title in its front matter.", file=src.name)
     if not theme.bumper["logo"]:

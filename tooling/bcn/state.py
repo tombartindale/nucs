@@ -17,6 +17,7 @@ from typing import Any
 
 from . import coursemap, diagram, fsutil, reviewfile, runner, storage
 from .codes import SHEET_CODES
+from .commands.bumpers import title_unchanged
 from .config import Config, load, load_theme, resolve_theme_name
 from .envelope import Diagnostic, Fail
 from .tree import DEFAULT_LAYOUT, Topic, scan_topic
@@ -576,7 +577,8 @@ class TopicState:
                          "stale": stale if fi.exists else None})
 
         def bumpers(lang: str) -> None:
-            src = fsutil.mtime(t.src(lang)) or 0
+            # Only the title shows on a bumper: other edits to the script leave it current.
+            src = 0 if title_unchanged(t, lang) else (fsutil.mtime(t.src(lang)) or 0)
             for kind, p in self._bumper_paths(lang):
                 add(str(p.relative_to(t.dir)), p, lang, (fsutil.mtime(p) or 0) < src if storage.present(p) else None, kind=kind)
 

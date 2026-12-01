@@ -64,6 +64,13 @@ def test_bumpers_end_to_end(tree, capsys):
     assert env["results"][0]["skipped"] is True
     for p in (*cards, t.bumper("intro", "en"), t.bumper("outro", "en")):
         age(p, 60)
+    # An edit that leaves the title alone (a slide, an image) leaves the bumpers current.
+    t.src("en").write_text(t.src("en").read_text() + "\n<!-- a slide edit -->\n")
+    code, env = bcn(capsys, "status", str(t.dir))
+    rows = {a["key"]: a for a in env["results"][0]["artifacts"]}
+    assert rows[f"build/bumpers/{t.id}.intro.en.mp4"]["stale"] is False
+    code, env = bcn(capsys, "bumpers", str(t.dir))
+    assert env["results"][0]["skipped"] is True
     t.src("en").write_text(t.src("en").read_text().replace("A topic title", "A new title"))
     code, env = bcn(capsys, "status", str(t.dir))
     rows = {a["key"]: a for a in env["results"][0]["artifacts"]}
@@ -121,6 +128,17 @@ def test_package_refuses_stale_bumpers(tree):
     assert e.value.diagnostic.code == "STEP_PREREQUISITE"
     t.step_file("bumpers", "en").write_text(json.dumps({"ok": True}))
     assert _bumpers(t, "en") == [t.bumper("intro", "en"), t.bumper("outro", "en")]
+
+    # A script edited since, but with the same title: still deliverable. A new title: not.
+    t.step_file("bumpers", "en").write_text(json.dumps({"ok": True, "results": [{"title": "A topic title"}]}))
+    age(t.step_file("bumpers", "en"), 60)
+    for kind in ("intro", "outro"):
+        age(t.bumper(kind, "en"), 60)
+    t.src("en").write_text(t.src("en").read_text() + "\n<!-- a slide edit -->\n")
+    assert _bumpers(t, "en") == [t.bumper("intro", "en"), t.bumper("outro", "en")]
+    t.src("en").write_text(t.src("en").read_text().replace("A topic title", "A new title"))
+    with pytest.raises(Fail):
+        _bumpers(t, "en")
 
 
 def test_theme_bumper_settings(tree):

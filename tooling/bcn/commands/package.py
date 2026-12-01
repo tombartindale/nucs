@@ -20,6 +20,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from .bumpers import title_unchanged
 from .. import cuesheet, fsutil, srt, storage, tools
 from ..config import Config
 from ..envelope import Artifact, Diagnostic, Envelope, Fail, TopicResult, sha256_file, utcnow
@@ -231,7 +232,7 @@ def _bumpers(t: Topic, lang: str) -> list[Path]:
     """The topic's intro and outro, if bcn bumpers has made them; they must be current to be delivered."""
     found = [p for p in (t.bumper("intro", lang), t.bumper("outro", lang)) if p.is_file()]
     if found:
-        require_step(t, "bumpers", lang, [t.src(lang)], f"bcn bumpers{' --lang ' + lang if lang != 'en' else ''}")
+        require_step(t, "bumpers", lang, [] if title_unchanged(t, lang) else [t.src(lang)], f"bcn bumpers{' --lang ' + lang if lang != 'en' else ''}")
     return found
 
 
