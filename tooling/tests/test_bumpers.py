@@ -1,8 +1,10 @@
 """bcn bumpers: title-card intro and outro, and how compose, package and status treat them."""
 
 import json
+import os
 import re
 import shutil
+import time
 
 import pytest
 
@@ -62,16 +64,20 @@ def test_bumpers_end_to_end(tree, capsys):
     # Unchanged: skipped. Edited script: status marks the bumpers stale.
     code, env = bcn(capsys, "bumpers", str(t.dir))
     assert env["results"][0]["skipped"] is True
-    for p in (*cards, t.bumper("intro", "en"), t.bumper("outro", "en")):
-        age(p, 60)
-    # An edit that leaves the title alone (a slide, an image) leaves the bumpers current.
-    t.src("en").write_text(t.src("en").read_text() + "\n<!-- a slide edit -->\n")
+    # An edit that leaves the title alone (a slide, an image) leaves the bumpers current. The
+    # script is dated ahead rather than the bumpers aged, which would also date them before the
+    # theme the test copied in, a real reason to rebuild.
+    src = t.src("en")
+    later = time.time() + 60
+    src.write_text(src.read_text() + "\n<!-- a slide edit -->\n")
+    os.utime(src, (later, later))
     code, env = bcn(capsys, "status", str(t.dir))
     rows = {a["key"]: a for a in env["results"][0]["artifacts"]}
     assert rows[f"build/bumpers/{t.id}.intro.en.mp4"]["stale"] is False
     code, env = bcn(capsys, "bumpers", str(t.dir))
     assert env["results"][0]["skipped"] is True
-    t.src("en").write_text(t.src("en").read_text().replace("A topic title", "A new title"))
+    src.write_text(src.read_text().replace("A topic title", "A new title"))
+    os.utime(src, (later, later))
     code, env = bcn(capsys, "status", str(t.dir))
     rows = {a["key"]: a for a in env["results"][0]["artifacts"]}
     assert rows[f"build/bumpers/{t.id}.intro.en.mp4"]["stale"] is True
