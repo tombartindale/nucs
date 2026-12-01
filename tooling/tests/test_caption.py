@@ -1,5 +1,9 @@
 """bcn caption: single-cue edits, and bulk edits via --cues-json."""
 
+import json
+
+from bcn.tree import Topic
+
 from .test_cli import bcn
 
 SRT = (
@@ -132,6 +136,14 @@ def test_zh_subtitles_accept_split_and_retimed_cues(tree, capsys):
     assert code == 0 and env["ok"] is True, codes
     assert not any(c.startswith("SRT_ZH_CUE") or c == "SRT_ZH_TIMING" for c in codes)
     assert "SRT_CUE_DURATION" not in codes  # the translator's timing, not checked against the English maximum
+
+    # A warning stored by an earlier run, under older rules, is not shown again: the checks re-run.
+    step = Topic(tree, "KV7015", "U01", "T01").step_file("subtitles", "zh")
+    stored = json.loads(step.read_text())
+    stored["diagnostics"].append({"level": "warn", "code": "SRT_CUE_DURATION", "message": "Cue 4 lasts 10.0s; the maximum is 7.0s."})
+    step.write_text(json.dumps(stored))
+    code, env = bcn(capsys, "subtitles", str(t), "--lang", "zh")
+    assert "SRT_CUE_DURATION" not in [d["code"] for d in env["diagnostics"]]
     # The English line left in cue 4 is still caught, though it sits at a different position.
     untranslated = [d for d in env["diagnostics"] if d["code"] == "SRT_ZH_UNTRANSLATED"]
     assert [d["message"] for d in untranslated] == ["Cue 4 has the English text unchanged."]

@@ -15,7 +15,7 @@ from .. import fsutil, reviewfile, srt
 from ..config import Config
 from ..envelope import Diagnostic, Envelope, TopicResult
 from ..progress import TopicProgress
-from ..runner import require_input, require_step, run_topics, try_skip
+from ..runner import require_input, require_step, run_topics
 from ..tree import Target, Topic
 from ..codes import SHEET_CODES
 
@@ -100,23 +100,14 @@ def subtitles_topic(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, la
     src = t.srt(lang)
     rel = str(src.relative_to(t.dir))
     require_input(t, src, lang, stable=stable)
-    inputs = [src, t.root / "programme.toml"]
     if lang == "en":
-        inputs.append(t.src("en"))
         require_step(t, "cues", "en", [t.src("en"), t.srt("en"), t.video], "bcn cues", ignore=SHEET_CODES)
     else:
         require_input(t, t.srt("en"), "en")
-        inputs.append(t.srt("en"))
         require_step(t, "validate", "zh", [t.src("zh"), t.src("en")], "bcn validate --lang zh")
-    outputs = [t.subtitle_out(lang, e) for e in exts]
-    # Freshness is judged on the step file: outputs are only rewritten when their
-    # content changes, so a no-op review decision does not ripple into package.
-    if lang == "en":
-        current = sorted(k for k, v in reviewfile.load(t)["transcripts"].items() if v.get("decision") == "correct")
-        prev = fsutil.read_json(t.step_file("subtitles", lang)) or {}
-        force = force or ((prev.get("results") or [{}])[0].get("corrections", []) != current)
-    if all(o.is_file() for o in outputs) and try_skip(t, r, "subtitles", lang, [], inputs, force):
-        return
+    # Never skipped, so its checks always come from the current rules rather than a stored run
+    # (it only reads text, so this costs nothing). Outputs are still only rewritten when their
+    # content changes, so a re-run does not ripple into compose or package.
 
     cues = srt.parse_file(src, rel)
     changed = False
