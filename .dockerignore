@@ -13,3 +13,5 @@ assets
 *.log
 ui/desktop-extension/dist
 ui/desktop-extension/build
+tooling/themes/*.zip
+**/__pycache__
