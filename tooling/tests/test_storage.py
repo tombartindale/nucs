@@ -14,7 +14,7 @@ moto = pytest.importorskip("moto")
 from bcn import fsutil, progress, storage  # noqa: E402
 from bcn.tree import Topic  # noqa: E402
 
-from .conftest import make_video  # noqa: E402
+from .conftest import make_video, require_pinned_ffmpeg  # noqa: E402
 from .test_cli import bcn  # noqa: E402
 from .test_compose import _build_up_to_cues  # noqa: E402
 
@@ -62,6 +62,7 @@ def test_transfers_log_progress(tmp_path, capsys, s3, monkeypatch):
 
 
 def test_migrate_dry_run_then_apply(tree, capsys, s3):
+    require_pinned_ffmpeg()
     t = Topic(tree, "KV7015", "U01", "T01")
     make_video(t.video, 1)
     size = t.video.stat().st_size

@@ -1,5 +1,6 @@
 {
  "body": {
+  "admin": true,
   "codes": [
    {
     "area": "BUMPER",
@@ -20,15 +21,39 @@
     "level": "warn"
    },
    {
+    "area": "BUNDLE",
+    "code": "BUNDLE_REJECTED",
+    "description": "A runner's output archive holds a file the command may not write; nothing was applied.",
+    "level": "error"
+   },
+   {
+    "area": "BUNDLE",
+    "code": "BUNDLE_SNAPSHOT",
+    "description": "A remote job's inputs cannot be snapshotted, or a runner workspace has no snapshot.",
+    "level": "error"
+   },
+   {
     "area": "CANCELLED",
     "code": "CANCELLED",
     "description": "The run was cancelled.",
     "level": "error"
    },
    {
+    "area": "CAPTION",
+    "code": "CAPTION_RANGE",
+    "description": "The requested cue index does not exist in this subtitle file.",
+    "level": "error"
+   },
+   {
+    "area": "CAPTION",
+    "code": "CAPTION_SAVED",
+    "description": "A subtitle cue's text was corrected.",
+    "level": "info"
+   },
+   {
     "area": "COMPOSE",
     "code": "COMPOSE_BUMPER",
-    "description": "A bumper is configured but could not be used.",
+    "description": "A bumper is missing or out of date; the draft goes ahead without it.",
     "level": "warn"
    },
    {
@@ -65,7 +90,7 @@
     "area": "CUE",
     "code": "CUE_HEAVY_DIVERGENCE",
     "description": "Too much of the script is absent from or differs from the SRT.",
-    "level": "error"
+    "level": "warn"
    },
    {
     "area": "CUE",
@@ -128,6 +153,12 @@
     "level": "warn"
    },
    {
+    "area": "DOCPDF",
+    "code": "DOCPDF_NOTHING",
+    "description": "No assignment, activity or published reading list was found in scope.",
+    "level": "info"
+   },
+   {
     "area": "DOC",
     "code": "DOC_DUPLICATE_ID",
     "description": "An id appears more than once.",
@@ -149,6 +180,12 @@
     "area": "DOC",
     "code": "DOC_MISSING",
     "description": "A module document is missing.",
+    "level": "error"
+   },
+   {
+    "area": "DOC",
+    "code": "DOC_MODULE_REFERENCE",
+    "description": "A module document refers to another module, or assumes an order modules are taken in.",
     "level": "error"
    },
    {
@@ -231,9 +268,33 @@
    },
    {
     "area": "INTAKE",
+    "code": "INTAKE_ASSET_AMBIGUOUS",
+    "description": "An asset's filename matched more than one differing file in the source; the first was used.",
+    "level": "warn"
+   },
+   {
+    "area": "INTAKE",
+    "code": "INTAKE_ASSET_WRITTEN",
+    "description": "An asset file from the source was written alongside the topic.",
+    "level": "info"
+   },
+   {
+    "area": "INTAKE",
     "code": "INTAKE_EXISTS_DIFFERS",
     "description": "The topic file already exists with different content.",
     "level": "error"
+   },
+   {
+    "area": "INTAKE",
+    "code": "INTAKE_IMAGE_CORRUPT",
+    "description": "An image embedded in the markdown is damaged or cut off, so the topic was not written.",
+    "level": "error"
+   },
+   {
+    "area": "INTAKE",
+    "code": "INTAKE_IMAGE_EXTRACTED",
+    "description": "An image embedded in the markdown as a data: URI was extracted into the topic's assets/ (or matched one already there by content).",
+    "level": "info"
    },
    {
     "area": "INTAKE",
@@ -246,6 +307,12 @@
     "code": "INTAKE_NO_TOPICS",
     "description": "No topic front matter was found in the pasted text.",
     "level": "error"
+   },
+   {
+    "area": "INTAKE",
+    "code": "INTAKE_REPLACED",
+    "description": "The topic file already existed and differed; it was overwritten because --replace was set.",
+    "level": "warn"
    },
    {
     "area": "INTAKE",
@@ -327,6 +394,18 @@
    },
    {
     "area": "MD",
+    "code": "MD_LOCALIZATION",
+    "description": "Text names a country, institution or agency, tying it to one place.",
+    "level": "error"
+   },
+   {
+    "area": "MD",
+    "code": "MD_MODULE_REFERENCE",
+    "description": "Text refers to another module, or assumes an order modules are taken in.",
+    "level": "error"
+   },
+   {
+    "area": "MD",
     "code": "MD_NO_SLIDES",
     "description": "No slide content found.",
     "level": "error"
@@ -341,6 +420,12 @@
     "area": "MD",
     "code": "MD_PARITY_COUNT",
     "description": "Mandarin slide count differs from the English.",
+    "level": "error"
+   },
+   {
+    "area": "MD",
+    "code": "MD_PERSON_NAME",
+    "description": "Text appears to name a person, which may not carry over to reuse.",
     "level": "error"
    },
    {
@@ -422,6 +507,24 @@
     "level": "error"
    },
    {
+    "area": "MODULE",
+    "code": "MODULE_CODE_INVALID",
+    "description": "A new module's code is not two capital letters and four digits.",
+    "level": "error"
+   },
+   {
+    "area": "MODULE",
+    "code": "MODULE_EXISTS",
+    "description": "A module with that code already exists, so it was not created.",
+    "level": "error"
+   },
+   {
+    "area": "PACKAGE",
+    "code": "PACKAGE_STALE_LAYOUT",
+    "description": "An extra layout's composed video is older than its sources; it was not delivered this run.",
+    "level": "warn"
+   },
+   {
     "area": "PATH",
     "code": "PATH_OUTSIDE_ROOT",
     "description": "A path resolves outside the programme root.",
@@ -438,6 +541,12 @@
     "code": "PKG_TRANSCODED",
     "description": "The video was transcoded to the delivery specification.",
     "level": "info"
+   },
+   {
+    "area": "PROJECT",
+    "code": "PROJECT_SOURCE_MISSING",
+    "description": "The Claude Project instructions and templates (authoring/) are not installed.",
+    "level": "error"
    },
    {
     "area": "QA",
@@ -536,6 +645,24 @@
     "level": "error"
    },
    {
+    "area": "QUIZ",
+    "code": "QUIZ_ZH_PARITY",
+    "description": "A translated quiz has a different question count, options, or correct answer(s) than the English.",
+    "level": "error"
+   },
+   {
+    "area": "READINGLIST",
+    "code": "READINGLIST_EMPTY",
+    "description": "No unit in the course map has a Reading paragraph.",
+    "level": "info"
+   },
+   {
+    "area": "RENDER",
+    "code": "RENDER_DIAGRAM_TEXT_WIDE",
+    "description": "A translated diagram label came out much wider than the English, so it may not fit its box.",
+    "level": "warn"
+   },
+   {
     "area": "RENDER",
     "code": "RENDER_FAILED",
     "description": "Marp did not produce the expected output.",
@@ -620,6 +747,18 @@
     "level": "error"
    },
    {
+    "area": "SUBALIGN",
+    "code": "SUBALIGN_NO_SCRIPT",
+    "description": "The topic's script has no narration to align subtitles to.",
+    "level": "error"
+   },
+   {
+    "area": "SUBALIGN",
+    "code": "SUBALIGN_SRT_INVALID",
+    "description": "The SRT to align could not be read.",
+    "level": "error"
+   },
+   {
     "area": "SYNC",
     "code": "SYNC_CONFLICT",
     "description": "A file changed on both sides since the last sync; neither was overwritten.",
@@ -692,10 +831,76 @@
     "level": "error"
    },
    {
+    "area": "XFER",
+    "code": "XFER_EXISTS_DIFFERS",
+    "description": "An imported file already exists with different content.",
+    "level": "error"
+   },
+   {
+    "area": "XFER",
+    "code": "XFER_NOTHING_TO_EXPORT",
+    "description": "Nothing in scope matched a file bcn transfer recognises.",
+    "level": "error"
+   },
+   {
+    "area": "XFER",
+    "code": "XFER_OUT_OF_SCOPE",
+    "description": "An imported file names a module outside the import's scope.",
+    "level": "error"
+   },
+   {
+    "area": "XFER",
+    "code": "XFER_UNCHANGED",
+    "description": "An imported file already exists with identical content.",
+    "level": "info"
+   },
+   {
+    "area": "XFER",
+    "code": "XFER_UNRECOGNIZED",
+    "description": "An imported file does not match a known name; it was not placed.",
+    "level": "warn"
+   },
+   {
+    "area": "XFER",
+    "code": "XFER_WRITTEN",
+    "description": "An imported file was written.",
+    "level": "info"
+   },
+   {
+    "area": "XL",
+    "code": "XL_DIAGRAM_CHANGED",
+    "description": "A diagram changed after its words were sent for translation; they may no longer line up.",
+    "level": "error"
+   },
+   {
+    "area": "XL",
+    "code": "XL_DIAGRAM_NO_TEXT",
+    "description": "A slide diagram has no live text, so it was sent as an image for the translator to edit.",
+    "level": "info"
+   },
+   {
+    "area": "XL",
+    "code": "XL_DIAGRAM_PARITY",
+    "description": "A returned diagram text section does not have the English's numbered lines, in order, all translated.",
+    "level": "error"
+   },
+   {
     "area": "XL",
     "code": "XL_EXPORTED",
     "description": "A topic was exported for translation.",
     "level": "info"
+   },
+   {
+    "area": "XL",
+    "code": "XL_EXTRA_HEADINGS",
+    "description": "A translated additional document's headings do not match the English: one is missing, added, or at another level.",
+    "level": "error"
+   },
+   {
+    "area": "XL",
+    "code": "XL_HANDOUT_OUTDATED",
+    "description": "A topic was exported with a slides-and-narration handout older than its script, named as outdated.",
+    "level": "warn"
    },
    {
     "area": "XL",
@@ -708,6 +913,12 @@
     "code": "XL_NOT_READY",
     "description": "A topic is not ready to export for translation.",
     "level": "error"
+   },
+   {
+    "area": "XL",
+    "code": "XL_NO_HANDOUT",
+    "description": "A topic was exported without its slides-and-narration handout: its slides are not rendered for the current script.",
+    "level": "warn"
    },
    {
     "area": "XL",
@@ -724,19 +935,15 @@
    "ok": true,
    "results": [
     {
-     "ok": true,
      "topic": "ffmpeg"
     },
     {
-     "ok": true,
      "topic": "ffprobe"
     },
     {
-     "ok": true,
      "topic": "marp"
     },
     {
-     "ok": true,
      "topic": "chrome"
     }
    ],
@@ -745,7 +952,7 @@
    "target": "tools",
    "tool": "doctor"
   },
-  "operator": "nhqr5",
+  "operator": "tester",
   "prefs": {
    "jobs": 1,
    "module_columns": {
@@ -755,6 +962,10 @@
    "operator": "",
    "parallel_jobs": 2,
    "poll_seconds": 15,
+   "routing": {
+    "compose": "auto"
+   },
+   "routing_labels": {},
    "theme": "",
    "topic_layout": "side"
   },

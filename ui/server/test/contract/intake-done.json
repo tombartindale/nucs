@@ -52,7 +52,9 @@
    "{\"event\": \"log\", \"level\": \"info\", \"message\": \"$ bcn intake <ROOT> --from <DATA>/intake/<STAMP>.md --dry-run\"}"
   ],
   "ok": true,
+  "pool": "local",
   "progress": null,
+  "runner": null,
   "started": "<TIME>",
   "state": "done",
   "target_count": 1,

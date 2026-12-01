@@ -1,19 +1,15 @@
 // Starts the backend against a private copy of example/. The contract fixtures were first
 // recorded from the Python backend this one replaced, and now pin its behaviour.
 //
-// TODO(postgres): the backend's job history and preferences now live in Postgres
-// (see src/db.ts), so this needs a real or containerized Postgres reachable at
-// DATABASE_URL to run. Point DATABASE_URL at a throwaway database before running these
-// tests (e.g. `docker run -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:16` and
+// Needs a Postgres server at DATABASE_URL (e.g. `docker run -p 5432:5432 -e
+// POSTGRES_PASSWORD=postgres postgres:16` and
 // `DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npm test -w server`).
-// Each backend gets its own schema-per-run isn't set up yet; that's left for whoever
-// wires this into CI/Docker Compose, since setting up a full containerized Postgres for
-// tests is out of scope for the SQLite-to-Postgres conversion itself.
+// Each test file gets a fresh database of its own on that server (see fresh-db.ts).
 import { spawn, type ChildProcess } from 'node:child_process';
 import { cpSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Bcn } from '../src/bcn.js';
 import { Bus } from '../src/bus.js';
@@ -40,6 +36,17 @@ function freePort(): Promise<number> {
   });
 }
 
+/** Copies the repo's example/ programme to dest, without what running the tooling leaves in
+ *  it (build/ outputs, .history/ versions: both git-ignored). Left over from a run against
+ *  example/ itself, those would show up in every test as cached results. */
+export function copyExample(dest: string, opts: { preserveTimestamps?: boolean } = {}): void {
+  const src = join(REPO, 'example');
+  cpSync(src, dest, {
+    recursive: true, ...opts,
+    filter: (from) => !relative(src, from).split(sep).some((p) => p === 'build' || p === '.history' || p === '.DS_Store'),
+  });
+}
+
 export interface BackendOptions {
   /** Also run a job worker (in this process, as worker.ts would in a deployment), so jobs
    *  submitted through the API actually run. Off by default: the contract suite pins the
@@ -52,14 +59,15 @@ export async function startBackend(opts: BackendOptions = {}): Promise<Backend> 
   const root = join(base, 'root');
   const dataDir = join(base, 'data');
   // Timestamps are kept so staleness comes out the same in every copy.
-  cpSync(join(REPO, 'example'), root, { recursive: true, preserveTimestamps: true });
+  copyExample(root, { preserveTimestamps: true });
   const port = await freePort();
   // --test-disable-auth: the contract suite exercises the API directly, without a browser
   // to hold a session cookie from the magic-link login flow (see server.ts's auth gate).
   const args = ['--root', root, '--port', String(port), '--data-dir', dataDir, '--test-disable-auth'];
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL must point at a Postgres instance to run these tests; see the TODO at the top of this file.');
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL must point at a Postgres server to run these tests; see the top of this file.');
+  // A fixed USER: the default operator is the login name, which differs by machine.
   const child: ChildProcess = spawn(process.execPath, ['--import', 'tsx', join(REPO, 'ui', 'server', 'src', 'cli.ts'), ...args],
-    { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BCN: join(REPO, 'tooling', '.venv', 'bin', 'bcn') } });
+    { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, USER: 'tester', BCN: join(REPO, 'tooling', '.venv', 'bin', 'bcn') } });
   let log = '';
   child.stdout?.on('data', (b) => { log += b; });
   child.stderr?.on('data', (b) => { log += b; });

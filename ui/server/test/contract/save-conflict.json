@@ -50,7 +50,9 @@
    "{\"event\": \"log\", \"level\": \"info\", \"message\": \"$ bcn edit <ROOT>/KV7015/U01/T01 --lang en --from <DATA>/edits/<STAMP>.md --expect-sha 0000000000000000000000000000000000000000000000000000000000000000\"}"
   ],
   "ok": false,
+  "pool": "local",
   "progress": null,
+  "runner": null,
   "started": "<TIME>",
   "state": "failed",
   "target_count": 1,

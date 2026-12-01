@@ -34,12 +34,14 @@
   "finished": "<TIME>",
   "id": 1,
   "label": "validate --force · KV7015/U01/T01",
-  "last_event_age_ms": null,
+  "last_event_age_ms": "<N>",
   "log": [
    "{\"event\": \"log\", \"level\": \"info\", \"message\": \"$ bcn validate <ROOT>/KV7015/U01/T01 --lang en --force --jobs 16\"}"
   ],
   "ok": true,
-  "progress": null,
+  "pool": "local",
+  "progress": "present",
+  "runner": null,
   "started": "<TIME>",
   "state": "done",
   "target_count": 1,

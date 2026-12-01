@@ -7,6 +7,14 @@
   "ok": true,
   "results": [
    {
+    "active_layouts": [
+     {
+      "arrangement": "side_by_side",
+      "height": 1080,
+      "name": "widescreen",
+      "width": 1920
+     }
+    ],
     "artifacts": [
      {
       "bytes": 2925,
@@ -136,6 +144,17 @@
       "bytes": null,
       "exists": false,
       "hydration": null,
+      "key": "build/handout.en.pdf",
+      "kind": "handout",
+      "lang": "en",
+      "mtime": null,
+      "path": "KV7015/U01/T01/build/handout.en.pdf",
+      "stale": null
+     },
+     {
+      "bytes": null,
+      "exists": false,
+      "hydration": null,
       "key": "build/script.en.pdf",
       "kind": "script",
       "lang": "en",
@@ -252,6 +271,28 @@
       "lang": "en",
       "mtime": null,
       "path": "KV7015/U01/T01/build/subtitles/KV7015-U01-T01.en.srt",
+      "stale": null
+     },
+     {
+      "bytes": null,
+      "exists": false,
+      "hydration": null,
+      "key": "build/composed.mp4",
+      "kind": "composed",
+      "lang": "en",
+      "mtime": null,
+      "path": "KV7015/U01/T01/build/composed.mp4",
+      "stale": null
+     },
+     {
+      "bytes": null,
+      "exists": false,
+      "hydration": null,
+      "key": "build/subtitles/KV7015-U01-T01.en.delivery.srt",
+      "kind": "composed_subtitles",
+      "lang": "en",
+      "mtime": null,
+      "path": "KV7015/U01/T01/build/subtitles/KV7015-U01-T01.en.delivery.srt",
       "stale": null
      },
      {
@@ -380,6 +421,28 @@
       "bytes": null,
       "exists": false,
       "hydration": null,
+      "key": "build/composed.zh.mp4",
+      "kind": "composed",
+      "lang": "zh",
+      "mtime": null,
+      "path": "KV7015/U01/T01/build/composed.zh.mp4",
+      "stale": null
+     },
+     {
+      "bytes": null,
+      "exists": false,
+      "hydration": null,
+      "key": "build/subtitles/KV7015-U01-T01.zh.delivery.srt",
+      "kind": "composed_subtitles",
+      "lang": "zh",
+      "mtime": null,
+      "path": "KV7015/U01/T01/build/subtitles/KV7015-U01-T01.zh.delivery.srt",
+      "stale": null
+     },
+     {
+      "bytes": null,
+      "exists": false,
+      "hydration": null,
       "key": "build/draft.zh.mp4",
       "kind": "draft",
       "lang": "zh",
@@ -469,45 +532,63 @@
      "stale_steps": [],
      "steps": {
       "compose": {
+       "counts": null,
+       "draft": null,
        "exists": false,
        "fresh": null,
        "ok": null,
        "skipped": null,
+       "slides_to_place": null,
        "time": null
       },
       "cues": {
+       "counts": null,
+       "draft": null,
        "exists": false,
        "fresh": null,
        "ok": null,
        "skipped": null,
+       "slides_to_place": null,
        "time": null
       },
       "package": {
+       "counts": null,
+       "draft": null,
        "exists": false,
        "fresh": null,
        "ok": null,
        "skipped": null,
+       "slides_to_place": null,
        "time": null
       },
       "render": {
+       "counts": null,
+       "draft": null,
        "exists": false,
        "fresh": null,
        "ok": null,
        "skipped": null,
+       "slides_to_place": null,
        "time": null
       },
       "subtitles": {
+       "counts": null,
+       "draft": null,
        "exists": false,
        "fresh": null,
        "ok": null,
        "skipped": null,
+       "slides_to_place": null,
        "time": null
       },
       "validate": {
+       "counts": null,
+       "draft": null,
        "exists": false,
        "fresh": null,
        "ok": null,
        "skipped": null,
+       "slides_to_place": null,
        "time": null
       }
      }
@@ -515,6 +596,7 @@
     "has_dir": true,
     "hydration": "local",
     "in_course_map": true,
+    "marks": {},
     "minutes": 3,
     "module": "KV7015",
     "ok": true,
@@ -523,11 +605,17 @@
     ],
     "path": "KV7015/U01/T01",
     "skipped": false,
+    "slide_images": [
+     {
+      "path": "assets/funnel.png",
+      "text": false,
+      "translated": false
+     }
+    ],
     "title": "Turning a topic into a question",
     "topic": "KV7015-U01-T01",
     "unit": "U01",
     "unreviewed_mistranscriptions": 0,
-    "marks": {},
     "zh": {
      "blocked": false,
      "blockers": [],
@@ -552,38 +640,53 @@
      "stale_steps": [],
      "steps": {
       "compose": {
+       "counts": null,
+       "draft": null,
        "exists": false,
        "fresh": null,
        "ok": null,
        "skipped": null,
+       "slides_to_place": null,
        "time": null
       },
       "package": {
+       "counts": null,
+       "draft": null,
        "exists": false,
        "fresh": null,
        "ok": null,
        "skipped": null,
+       "slides_to_place": null,
        "time": null
       },
       "render": {
+       "counts": null,
+       "draft": null,
        "exists": false,
        "fresh": null,
        "ok": null,
        "skipped": null,
+       "slides_to_place": null,
        "time": null
       },
       "subtitles": {
+       "counts": null,
+       "draft": null,
        "exists": false,
        "fresh": null,
        "ok": null,
        "skipped": null,
+       "slides_to_place": null,
        "time": null
       },
       "validate": {
+       "counts": null,
+       "draft": null,
        "exists": false,
        "fresh": null,
        "ok": null,
        "skipped": null,
+       "slides_to_place": null,
        "time": null
       }
      }
@@ -608,6 +711,17 @@
    "modules": {
     "KV7015": {
      "blocked": 0,
+     "claude_project": {
+      "current": null,
+      "exists": false,
+      "generated": null,
+      "path": "KV7015/build/claude-project",
+      "stale": null,
+      "title": null,
+      "units": null,
+      "version": null,
+      "zip": "KV7015/build/claude-project.zip"
+     },
      "cloud": 0,
      "complete": {
       "en": 0,
@@ -624,6 +738,11 @@
        "errors": 0,
        "exists": true,
        "path": "KV7015/course-map.md",
+       "pdf": {
+        "exists": false,
+        "path": "KV7015/build/course-map.pdf",
+        "stale": null
+       },
        "quiz": null,
        "warnings": 0
       },
@@ -631,6 +750,7 @@
        "errors": 0,
        "exists": true,
        "path": "KV7015/assets.md",
+       "pdf": null,
        "quiz": null,
        "warnings": 0
       },
@@ -638,6 +758,11 @@
        "errors": 0,
        "exists": true,
        "path": "KV7015/reading-list.md",
+       "pdf": {
+        "exists": false,
+        "path": "KV7015/build/reading-list.pdf",
+        "stale": null
+       },
        "quiz": null,
        "warnings": 0
       },
@@ -645,6 +770,11 @@
        "errors": 0,
        "exists": true,
        "path": "KV7015/assignment-1.md",
+       "pdf": {
+        "exists": false,
+        "path": "KV7015/build/assignment-1.pdf",
+        "stale": null
+       },
        "quiz": null,
        "warnings": 0
       },
@@ -652,6 +782,11 @@
        "errors": 0,
        "exists": true,
        "path": "KV7015/U01/activity.md",
+       "pdf": {
+        "exists": false,
+        "path": "KV7015/build/U01-activity.pdf",
+        "stale": null
+       },
        "quiz": null,
        "warnings": 0
       },
@@ -659,6 +794,11 @@
        "errors": 0,
        "exists": false,
        "path": "KV7015/U02/activity.md",
+       "pdf": {
+        "exists": false,
+        "path": "KV7015/build/U02-activity.pdf",
+        "stale": null
+       },
        "quiz": null,
        "warnings": 0
       }
@@ -673,6 +813,12 @@
       "validated": 0
      },
      "errors": 0,
+     "extras": [],
+     "reading_list": {
+      "exists": false,
+      "path": "KV7015/build/reading-list.md",
+      "stale": null
+     },
      "stale": 0,
      "title": "Research Methods",
      "topics": 1,

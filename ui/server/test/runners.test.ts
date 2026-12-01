@@ -3,7 +3,7 @@
 // is exercised end to end against a real bucket; see deploy/RUNNER.md.
 //
 // TODO(postgres): needs DATABASE_URL, like jobs.test.ts.
-import { cpSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -11,7 +11,7 @@ import { App, runnerTakes } from '../src/app.js';
 import { LOCAL } from '../src/jobs.js';
 import { claimNext, finishJob, reapExpiredLeases } from '../src/dispatch.js';
 import { now } from '../src/util.js';
-import { REPO } from './harness.js';
+import { copyExample, REPO } from './harness.js';
 
 const FAKE = [process.execPath, join(import.meta.dirname, 'fake-bcn.mjs')];
 let base: string;
@@ -26,7 +26,7 @@ async function addRunner(id: string, opts: { labels?: string[]; commands?: strin
 
 beforeEach(async () => {
   base = realpathSync(mkdtempSync(join(tmpdir(), 'beacon-runners-')));
-  cpSync(join(REPO, 'example'), join(base, 'root'), { recursive: true });
+  copyExample(join(base, 'root'));
   app = await App.create({ root: join(base, 'root'), bcn: FAKE, dataDir: join(base, 'data') });
   await app.db.pool.query('DELETE FROM jobs');
   await app.db.pool.query('DELETE FROM runners');

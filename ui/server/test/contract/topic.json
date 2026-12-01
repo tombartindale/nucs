@@ -20,7 +20,7 @@
       },
       "narration_limits": [
        30,
-       200
+       225
       ],
       "range": [
        369,
@@ -171,6 +171,14 @@
    "tool": "show"
   },
   "status": {
+   "active_layouts": [
+    {
+     "arrangement": "side_by_side",
+     "height": 1080,
+     "name": "widescreen",
+     "width": 1920
+    }
+   ],
    "artifacts": [
     {
      "bytes": 2925,
@@ -291,6 +299,17 @@
      "lang": "en",
      "mtime": null,
      "path": "KV7015/U01/T01/build/deck.en.pdf",
+     "stale": null
+    },
+    {
+     "bytes": null,
+     "exists": false,
+     "hydration": null,
+     "key": "build/handout.en.pdf",
+     "kind": "handout",
+     "lang": "en",
+     "mtime": null,
+     "path": "KV7015/U01/T01/build/handout.en.pdf",
      "stale": null
     },
     {
@@ -419,6 +438,28 @@
      "bytes": null,
      "exists": false,
      "hydration": null,
+     "key": "build/composed.mp4",
+     "kind": "composed",
+     "lang": "en",
+     "mtime": null,
+     "path": "KV7015/U01/T01/build/composed.mp4",
+     "stale": null
+    },
+    {
+     "bytes": null,
+     "exists": false,
+     "hydration": null,
+     "key": "build/subtitles/KV7015-U01-T01.en.delivery.srt",
+     "kind": "composed_subtitles",
+     "lang": "en",
+     "mtime": null,
+     "path": "KV7015/U01/T01/build/subtitles/KV7015-U01-T01.en.delivery.srt",
+     "stale": null
+    },
+    {
+     "bytes": null,
+     "exists": false,
+     "hydration": null,
      "key": "build/draft.mp4",
      "kind": "draft",
      "lang": "en",
@@ -541,6 +582,28 @@
      "bytes": null,
      "exists": false,
      "hydration": null,
+     "key": "build/composed.zh.mp4",
+     "kind": "composed",
+     "lang": "zh",
+     "mtime": null,
+     "path": "KV7015/U01/T01/build/composed.zh.mp4",
+     "stale": null
+    },
+    {
+     "bytes": null,
+     "exists": false,
+     "hydration": null,
+     "key": "build/subtitles/KV7015-U01-T01.zh.delivery.srt",
+     "kind": "composed_subtitles",
+     "lang": "zh",
+     "mtime": null,
+     "path": "KV7015/U01/T01/build/subtitles/KV7015-U01-T01.zh.delivery.srt",
+     "stale": null
+    },
+    {
+     "bytes": null,
+     "exists": false,
+     "hydration": null,
      "key": "build/draft.zh.mp4",
      "kind": "draft",
      "lang": "zh",
@@ -630,45 +693,63 @@
     "stale_steps": [],
     "steps": {
      "compose": {
+      "counts": null,
+      "draft": null,
       "exists": false,
       "fresh": null,
       "ok": null,
       "skipped": null,
+      "slides_to_place": null,
       "time": null
      },
      "cues": {
+      "counts": null,
+      "draft": null,
       "exists": false,
       "fresh": null,
       "ok": null,
       "skipped": null,
+      "slides_to_place": null,
       "time": null
      },
      "package": {
+      "counts": null,
+      "draft": null,
       "exists": false,
       "fresh": null,
       "ok": null,
       "skipped": null,
+      "slides_to_place": null,
       "time": null
      },
      "render": {
+      "counts": null,
+      "draft": null,
       "exists": false,
       "fresh": null,
       "ok": null,
       "skipped": null,
+      "slides_to_place": null,
       "time": null
      },
      "subtitles": {
+      "counts": null,
+      "draft": null,
       "exists": false,
       "fresh": null,
       "ok": null,
       "skipped": null,
+      "slides_to_place": null,
       "time": null
      },
      "validate": {
+      "counts": null,
+      "draft": null,
       "exists": false,
       "fresh": null,
       "ok": null,
       "skipped": null,
+      "slides_to_place": null,
       "time": null
      }
     }
@@ -676,6 +757,7 @@
    "has_dir": true,
    "hydration": "local",
    "in_course_map": true,
+   "marks": {},
    "minutes": 3,
    "module": "KV7015",
    "ok": true,
@@ -684,11 +766,17 @@
    ],
    "path": "KV7015/U01/T01",
    "skipped": false,
+   "slide_images": [
+    {
+     "path": "assets/funnel.png",
+     "text": false,
+     "translated": false
+    }
+   ],
    "title": "Turning a topic into a question",
    "topic": "KV7015-U01-T01",
    "unit": "U01",
    "unreviewed_mistranscriptions": 0,
-   "marks": {},
    "zh": {
     "blocked": false,
     "blockers": [],
@@ -713,38 +801,53 @@
     "stale_steps": [],
     "steps": {
      "compose": {
+      "counts": null,
+      "draft": null,
       "exists": false,
       "fresh": null,
       "ok": null,
       "skipped": null,
+      "slides_to_place": null,
       "time": null
      },
      "package": {
+      "counts": null,
+      "draft": null,
       "exists": false,
       "fresh": null,
       "ok": null,
       "skipped": null,
+      "slides_to_place": null,
       "time": null
      },
      "render": {
+      "counts": null,
+      "draft": null,
       "exists": false,
       "fresh": null,
       "ok": null,
       "skipped": null,
+      "slides_to_place": null,
       "time": null
      },
      "subtitles": {
+      "counts": null,
+      "draft": null,
       "exists": false,
       "fresh": null,
       "ok": null,
       "skipped": null,
+      "slides_to_place": null,
       "time": null
      },
      "validate": {
+      "counts": null,
+      "draft": null,
       "exists": false,
       "fresh": null,
       "ok": null,
       "skipped": null,
+      "slides_to_place": null,
       "time": null
      }
     }

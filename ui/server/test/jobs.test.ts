@@ -6,7 +6,7 @@
 //
 // TODO(postgres): needs DATABASE_URL to point at a real or containerized Postgres
 // instance to run - see the TODO in test/harness.ts for how to stand one up locally.
-import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -18,7 +18,7 @@ import { Forbidden } from '../src/errors.js';
 import { overlaps } from '../src/jobs.js';
 import { Scheduler } from '../src/scheduler.js';
 import { sleep } from '../src/util.js';
-import { REPO } from './harness.js';
+import { copyExample, REPO } from './harness.js';
 
 const FAKE = [process.execPath, join(import.meta.dirname, 'fake-bcn.mjs')];
 
@@ -57,7 +57,7 @@ beforeEach(() => {
   root = join(base, 'root');
   dataDir = join(base, 'data');
   logFile = join(base, 'bcn.log');
-  cpSync(join(REPO, 'example'), root, { recursive: true });
+  copyExample(root);
   process.env.FAKE_BCN_LOG = logFile;
   process.env.FAKE_BCN_MS = '1500';
 });

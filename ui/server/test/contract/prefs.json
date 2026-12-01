@@ -8,6 +8,10 @@
   "operator": "",
   "parallel_jobs": 2,
   "poll_seconds": 15,
+  "routing": {
+   "compose": "auto"
+  },
+  "routing_labels": {},
   "theme": "",
   "topic_layout": "side"
  },

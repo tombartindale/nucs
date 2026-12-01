@@ -4,7 +4,7 @@ import json
 
 from bcn.cli import main
 
-from .conftest import age, make_video, topic_md
+from .conftest import age, make_video, require_pinned_ffmpeg, topic_md
 
 
 def bcn(capsys, *args):
@@ -76,6 +76,7 @@ def test_status_blocks_on_sync_conflict(tree, capsys):
 
 
 def test_cues_end_to_end(tree, capsys):
+    require_pinned_ffmpeg()
     t = tree / "KV7015/U01/T01"
     # An SRT that tracks the script exactly, one cue per sentence.
     from bcn.markdown import parse

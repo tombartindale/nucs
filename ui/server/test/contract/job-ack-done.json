@@ -42,7 +42,9 @@
    "{\"event\": \"log\", \"level\": \"info\", \"message\": \"$ bcn ack <ROOT>/KV7015/U01/T01 --by Tester --fingerprint MD_DATE|en|s1|x\"}"
   ],
   "ok": false,
+  "pool": "local",
   "progress": null,
+  "runner": null,
   "started": "<TIME>",
   "state": "failed",
   "target_count": 1,

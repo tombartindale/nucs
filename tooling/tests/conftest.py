@@ -59,6 +59,19 @@ def age(path: Path, seconds: float) -> None:
     os.utime(path, (t, t))
 
 
+def require_pinned_ffmpeg() -> None:
+    """Skip unless ffmpeg and ffprobe are the version bcn is pinned to: commands that probe or
+    encode refuse any other (TOOL_VERSION), so the test could only fail. The Docker image and
+    the CI workflow have the pinned version; Homebrew's default ffmpeg is newer."""
+    from bcn.tools import FFMPEG_VERSION, _version_of
+    for name in ("ffmpeg", "ffprobe"):
+        path = shutil.which(name)
+        v = _version_of([path, "-version"], rf"{name} version n?(\d+\.\d+(?:\.\d+)?)") if path else None
+        if not v or not (v == FFMPEG_VERSION or v.startswith(FFMPEG_VERSION + ".")):
+            pytest.skip(f"needs {name} {FFMPEG_VERSION}.x, the version bcn is pinned to; this machine has "
+                        f"{v or 'none'} (on a Mac: brew install ffmpeg@7, then put its bin/ first on PATH)")
+
+
 def make_video(path: Path, seconds: float) -> None:
     if not shutil.which("ffmpeg"):
         pytest.skip("ffmpeg not installed")
