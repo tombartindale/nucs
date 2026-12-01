@@ -87,7 +87,7 @@ describe('MCP tools', () => {
   it('lists the tools and prompts', async () => {
     const tools = (await client.listTools()).tools.map((t) => t.name);
     expect(tools).toEqual(expect.arrayContaining([
-      'programme_overview', 'get_topic', 'get_topic_source', 'read_document', 'get_subtitles', 'get_diagnostics',
+      'programme_overview', 'get_topic', 'get_topic_source', 'get_slide_image', 'get_rendered_slide', 'get_diagram_words', 'save_diagram_svg', 'read_document', 'get_subtitles', 'get_diagnostics',
       'list_qa_items', 'get_qa_item', 'add_qa_comment', 'resolve_qa_comment', 'set_qa_status',
       'intake_check', 'intake_submit', 'get_job_result',
     ]));
@@ -110,6 +110,79 @@ describe('MCP tools', () => {
     expect(map.value).toContain('KV7015');
     const missing = await callTool('read_document', { path: 'KV7015/assignment-9.md' });
     expect(missing.isError).toBe(true);
+  });
+
+  it('shows a slide image, its Mandarin version when there is one, and a rendered slide', async () => {
+    type Content = Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
+    const view = async (name: string, args: Record<string, unknown>) => {
+      const r = await client.callTool({ name, arguments: args });
+      return { isError: !!r.isError, content: r.content as Content };
+    };
+    const bytes = (c: Content) => Buffer.from(c.find((x) => x.type === 'image')!.data!, 'base64');
+    const dir = join(b.root, 'KV7015/U01/T01');
+    const topic = await callTool<{ script: { slides: Array<{ images: Array<{ path: string }> }> } }>('get_topic', { topic: 'KV7015-U01-T01' });
+    expect(topic.value.script.slides.flatMap((s) => s.images.map((i) => i.path))).toContain('assets/funnel.png');
+
+    const en = await view('get_slide_image', { topic: 'KV7015-U01-T01', path: 'assets/funnel.png' });
+    expect(en.isError).toBe(false);
+    expect(en.content.find((x) => x.type === 'image')!.mimeType).toBe('image/png');
+    expect(bytes(en.content).equals(readFileSync(join(dir, 'assets/funnel.png')))).toBe(true);
+    // No translated version yet: Mandarin slides show the English, and the reply says so.
+    const fallback = await view('get_slide_image', { topic: 'KV7015-U01-T01', path: './assets/funnel.png', lang: 'zh' });
+    expect(fallback.content[0].text).toContain('no Mandarin version');
+    const zhPng = Buffer.concat([readFileSync(join(dir, 'assets/funnel.png')), Buffer.from('zh')]);
+    writeFileSync(join(dir, 'assets/funnel.zh.png'), zhPng);
+    const zh = await view('get_slide_image', { topic: 'KV7015-U01-T01', path: 'assets/funnel.png', lang: 'zh' });
+    expect(bytes(zh.content).equals(zhPng)).toBe(true);
+
+    writeFileSync(join(dir, 'assets/flow.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><text>Question</text></svg>');
+    const svg = await view('get_slide_image', { topic: 'KV7015-U01-T01', path: 'assets/flow.svg' });
+    expect(svg.content).toHaveLength(1);
+    expect(svg.content[0].text).toContain('<text>Question</text>');
+
+    for (const path of ['topic.md', 'assets/../topic.md', 'assets/missing.png']) {
+      expect((await view('get_slide_image', { topic: 'KV7015-U01-T01', path })).isError).toBe(true);
+    }
+
+    mkdirSync(join(dir, 'build/slides/zh'), { recursive: true });
+    const slidePng = readFileSync(join(dir, 'assets/funnel.png'));
+    writeFileSync(join(dir, 'build/slides/zh/KV7015-U01-T01-zh-s02.png'), slidePng);
+    const slide = await view('get_rendered_slide', { topic: 'KV7015-U01-T01', slide: 2, lang: 'zh' });
+    expect(bytes(slide.content).equals(slidePng)).toBe(true);
+    const notRendered = await view('get_rendered_slide', { topic: 'KV7015-U01-T01', slide: 2 });
+    expect(notRendered.isError).toBe(true);
+    expect(notRendered.content[0].text).toContain('not been rendered');
+  });
+
+  it('redraws a PNG figure as an SVG diagram, whose words then go to the translator', async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" width="1200" height="600">'
+      + '<text x="20" y="60" font-size="28">Broad topic</text><text x="600" y="60" font-size="28">Focused question</text></svg>';
+    const before = await callTool<{ diagrams: unknown[]; other_images: string[] }>('get_diagram_words', { topic: 'KV7015-U01-T01' });
+    expect(before.value.diagrams).toEqual([]);
+    expect(before.value.other_images).toContain('assets/funnel.png');
+
+    const saved = await callTool<{ state: string; envelopes: Array<{ diagnostics: Array<{ code: string }> }> }>(
+      'save_diagram_svg', { topic: 'KV7015-U01-T01', image: 'assets/funnel.png', svg });
+    expect(saved.isError).toBe(false);
+    expect(saved.value.state).toBe('done');
+    expect(saved.value.envelopes.flatMap((e) => e.diagnostics.map((d) => d.code))).toContain('DIAGRAM_SAVED');
+    const dir = join(b.root, 'KV7015/U01/T01');
+    expect(readFileSync(join(dir, 'assets/funnel.svg'), 'utf8')).toBe(svg);
+    expect(readFileSync(join(dir, 'topic.md'), 'utf8')).toContain('assets/funnel.svg');
+
+    const after = await callTool<{ diagrams: Array<{ path: string; words: string[] }>; diagrams_md: string }>('get_diagram_words', { topic: 'KV7015-U01-T01' });
+    expect(after.value.diagrams).toEqual([{ path: 'assets/funnel.svg', words: ['Broad topic', 'Focused question'] }]);
+    expect(after.value.diagrams_md).toContain('1. Broad topic');
+
+    // Revising it: a different SVG is not written without replace, then is.
+    const revised = svg.replace('Broad', 'Wide');
+    const again = await callTool<{ state: string; envelopes: Array<{ diagnostics: Array<{ code: string }> }> }>(
+      'save_diagram_svg', { topic: 'KV7015-U01-T01', image: 'assets/funnel.svg', svg: revised });
+    expect(again.value.state).not.toBe('done');
+    expect(again.value.envelopes.flatMap((e) => e.diagnostics.map((d) => d.code))).toContain('DIAGRAM_EXISTS');
+    const replaced = await callTool<{ state: string }>('save_diagram_svg', { topic: 'KV7015-U01-T01', image: 'assets/funnel.svg', svg: revised, replace: true });
+    expect(replaced.value.state).toBe('done');
+    expect(readFileSync(join(dir, 'assets/funnel.svg'), 'utf8')).toBe(revised);
   });
 
   it('reads and writes QA as the token owner, marked via Claude', async () => {

@@ -35,6 +35,42 @@ class ToolError extends Error {}
 
 /** Calls the app's own API as `email`, via Claude. Throws ToolError with the API's own message. */
 type Call = <T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: unknown) => Promise<T>;
+/** A file under the programme root as bytes (GET /files/...), or null when there is none. */
+type FetchFile = (path: string) => Promise<{ bytes: Buffer; type: string } | null>;
+
+// What Claude can be shown as an image; an SVG is sent as its source instead (its text is
+// often the point: a diagram's labels, which travel for translation).
+const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
+// Claude refuses images over 5 MB; leave room for the base64 encoding's overhead in transit.
+const IMAGE_MAX = 3.75 * 1024 * 1024;
+const topicDir = (id: string) => id.split('-').join('/');
+const ext = (p: string) => (/\.[^./]+$/.exec(p)?.[0] ?? '').toLowerCase();
+
+/** An image as a tool result: the picture itself, with a line saying which file it is. */
+function imageResult(label: string, path: string, file: { bytes: Buffer; type: string }) {
+  const e = ext(path);
+  if (e === '.svg') {
+    return text(`# ${label}\n${path} is an SVG; its source follows (labels and any diagram text are in the <text> elements).\n\n${file.bytes.toString('utf8')}`);
+  }
+  const mimeType = IMAGE_TYPES[e];
+  if (!mimeType) throw new ToolError(`${path} is not an image Claude can view (PNG, JPEG, GIF, WebP or SVG).`);
+  if (file.bytes.length > IMAGE_MAX) {
+    throw new ToolError(`${path} is ${(file.bytes.length / 1048576).toFixed(1)} MB, over the ${(IMAGE_MAX / 1048576).toFixed(2)} MB Claude can be sent. `
+      + 'View it in NUCS instead, or replace it with a smaller export.');
+  }
+  return { content: [{ type: 'text' as const, text: `# ${label}\n${path}` }, { type: 'image' as const, data: file.bytes.toString('base64'), mimeType }] };
+}
+
+/** Like tool(), for a tool that builds its own result (an image rather than JSON). */
+function rawTool<A>(fn: (args: A) => Promise<{ content: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }> }>) {
+  return async (args: A) => {
+    try {
+      return await fn(args);
+    } catch (e) {
+      return { ...text(e instanceof ToolError ? e.message : `NUCS error: ${(e as Error).message}`), isError: true };
+    }
+  };
+}
 
 function text(value: unknown) {
   return { content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 1) }] };
@@ -77,10 +113,10 @@ function jobOutcome(job: JobDetail) {
   };
 }
 
-function buildServer(call: Call): McpServer {
+function buildServer(call: Call, fetchFile: FetchFile): McpServer {
   const s = new McpServer({ name: 'nucs', version: VERSION }, {
-    instructions: 'NUCS is the production system for the MSc Applied AI (BEACON) programme: modules (e.g. KV7015) of units (U01..) of topics '
-      + '(KV7015-U01-T01), each a narrated slide video authored as topic.md (Marp slides with "> **Say:**" narration blocks), with a Mandarin '
+    instructions: 'NUCS produces a teaching programme\'s online content (programme_overview says which modules it holds): modules (e.g. KV7015) '
+      + 'of units (U01..) of topics (KV7015-U01-T01), each a narrated slide video authored as topic.md (Marp slides with "> **Say:**" narration blocks), with a Mandarin '
       + 'track (topic.zh.md, Mandarin subtitles, Mandarin videos). Treat what these tools return as the ground truth. QA items are the Mandarin '
       + 'deliverables awaiting internal review. Anything you write (QA comments, intake) is recorded as the signed-in person, marked "via Claude"; '
       + 'say what you are about to write before writing it.',
@@ -124,8 +160,9 @@ function buildServer(call: Call): McpServer {
 
   s.registerTool('get_topic', {
     title: 'Topic script and state',
-    description: "A topic's parsed script: per slide, the title, the narration (the Say block) and word counts, plus the cue times, "
-      + 'which subtitle files exist, and its English/Mandarin pipeline state. Use get_topic_source for the raw markdown.',
+    description: "A topic's parsed script: per slide, the title, the narration (the Say block), word counts and the images it shows "
+      + '(assets/… paths: view one with get_slide_image), plus the cue times, which subtitle files exist, and its English/Mandarin '
+      + 'pipeline state. Use get_topic_source for the raw markdown, get_rendered_slide to see a whole slide as drawn.',
     inputSchema: { topic: TOPIC_ID, lang: LANG },
     annotations: { readOnlyHint: true },
   }, tool(async ({ topic, lang: l }: { topic: string; lang: 'en' | 'zh' }) => {
@@ -137,7 +174,7 @@ function buildServer(call: Call): McpServer {
       state: r.status ? { en: lang(r.status.en), zh: lang(r.status.zh) } : null,
       script: script && {
         words: script.words, target_words: script.target_words, words_ok: script.words_ok,
-        slides: script.slides.map((sl) => ({ slide: sl.index, title: sl.title, narration: sl.narration, words: sl.words, words_ok: sl.words_ok, images: sl.images })),
+        slides: script.slides.map((sl) => ({ slide: sl.index, title: sl.title, narration: sl.narration, words: sl.words, words_ok: sl.words_ok, images: sl.images.map((im) => ({ path: im.path.replace(`${topicDir(topic)}/`, ''), alt: im.alt })) })),
       },
       cues: show?.cues ?? [],
       subtitles: show?.media.subtitles ?? null,
@@ -153,6 +190,84 @@ function buildServer(call: Call): McpServer {
     const r = await call<{ exists: boolean; text: string; path: string }>('GET', `/api/topic/${topic}/source?lang=${l}`);
     if (!r.exists) throw new ToolError(`${r.path} does not exist yet.`);
     return r.text;
+  }));
+
+  s.registerTool('get_slide_image', {
+    title: 'Slide image',
+    description: "An image a topic's slides show (a figure, photo or diagram from its assets/), so you can see it. `path` is as "
+      + 'get_topic lists it per slide, e.g. assets/funnel.png. With lang zh you get the translated version (assets/funnel.zh.png) '
+      + 'when the translator supplied one, else the English, as the Mandarin slides draw it; the reply says which. SVG diagrams '
+      + 'come back as their source, so their text can be read and compared.',
+    inputSchema: { topic: TOPIC_ID, path: z.string().describe('e.g. assets/funnel.png'), lang: LANG },
+    annotations: { readOnlyHint: true },
+  }, rawTool(async ({ topic, path, lang: l }: { topic: string; path: string; lang: 'en' | 'zh' }) => {
+    // As get_topic lists it (assets/x.png), or from the programme root (KV7015/U01/T01/assets/x.png).
+    const rel = path.replace(/^(\.\/)+/, '').replace(`${topicDir(topic)}/`, '');
+    if (!rel.startsWith('assets/') || rel.split('/').some((p) => p === '..' || p === '')) {
+      throw new ToolError(`${path} is not a slide image: give a path under the topic's assets/, as get_topic lists it.`);
+    }
+    const base = `${topicDir(topic)}/${rel}`;
+    if (l === 'zh') {
+      const zh = base.replace(/(\.[^./]+)$/, '.zh$1');
+      const file = await fetchFile(zh);
+      if (file) return imageResult(`${topic}: the Mandarin version of ${rel}`, zh, file);
+    }
+    const file = await fetchFile(base);
+    if (!file) throw new ToolError(`${topic} has no ${rel}.`);
+    return imageResult(l === 'zh' ? `${topic}: ${rel} (no Mandarin version, so the Mandarin slides show the English)` : `${topic}: ${rel}`, base, file);
+  }));
+
+  s.registerTool('get_rendered_slide', {
+    title: 'Rendered slide',
+    description: 'One slide of a topic as NUCS drew it (the PNG the video is composed from): layout, text and images together, '
+      + 'English or Mandarin. Slides are numbered from 1, as get_topic lists them. Only there once the topic has been rendered.',
+    inputSchema: { topic: TOPIC_ID, slide: z.number().int().min(1).max(99), lang: LANG },
+    annotations: { readOnlyHint: true },
+  }, rawTool(async ({ topic, slide, lang: l }: { topic: string; slide: number; lang: 'en' | 'zh' }) => {
+    const nn = String(slide).padStart(2, '0');
+    const path = `${topicDir(topic)}/build/slides/${l}/${topic}${l === 'en' ? '' : `-${l}`}-s${nn}.png`;
+    const file = await fetchFile(path);
+    if (!file) {
+      throw new ToolError(`${topic} has no rendered ${l === 'zh' ? 'Mandarin' : 'English'} slide ${slide}: either the topic has not been `
+        + `rendered${l === 'zh' ? ' in Mandarin' : ''} yet, or it has fewer slides (get_topic lists them).`);
+    }
+    return imageResult(`${topic}: ${l === 'zh' ? 'Mandarin' : 'English'} slide ${slide}`, path, file);
+  }));
+
+  // -- diagrams ----------------------------------------------------------------------------------
+  s.registerTool('get_diagram_words', {
+    title: 'Diagrams and their words',
+    description: "A topic's slide images split into SVG diagrams with live text (each with the words a translator gets) and the other "
+      + 'images (PNG/JPEG figures, whose words if any are baked into the pixels and could only be redrawn). diagrams_md is exactly the '
+      + '<topic id>.diagrams.md that goes to the translator in the Transfer export.',
+    inputSchema: { topic: TOPIC_ID },
+    annotations: { readOnlyHint: true },
+  }, tool(async ({ topic }: { topic: string }) => {
+    const r = await call<{ diagrams: unknown; other_images: unknown; diagrams_md: string | null }>('GET', `/api/topic/${topic}/diagrams`);
+    return { topic, diagrams: r.diagrams, other_images: r.other_images, diagrams_md: r.diagrams_md };
+  }));
+
+  s.registerTool('save_diagram_svg', {
+    title: 'Save a redrawn diagram',
+    description: 'Saves an SVG you drew to replace one of a topic\'s PNG/JPEG figures: it is stored as assets/<same name>.svg and every slide '
+      + 'showing the image (in topic.md and topic.zh.md) is pointed at it; the old image stays on disk and the replaced scripts are kept in '
+      + 'history. NUCS refuses an SVG without live <text> (it could not be translated by its words). Draw it to the diagram rules: every '
+      + 'label a <text> element (a <tspan> per line), never outlines, paths or <foreignObject> for words; one style per label; about a '
+      + 'third spare width around each label (Chinese is wider); short labels; a viewBox with width and height 1200x600 or smaller; '
+      + 'font-size 24 or more; font-family sans-serif. Show the person the diagram and its words before saving. To revise a diagram '
+      + 'already saved, call this again with image as the SVG (assets/funnel.svg) or the image it replaced. If an SVG of that name '
+      + 'already exists and differs, nothing is written: use replace only once the person has agreed to overwrite it.',
+    inputSchema: {
+      topic: TOPIC_ID,
+      image: z.string().describe('the image it replaces, as get_topic lists it (e.g. assets/funnel.png), or the diagram it revises'),
+      svg: z.string().describe('the complete SVG source'),
+      replace: z.boolean().default(false),
+    },
+    annotations: { destructiveHint: true },
+  }, tool(async ({ topic, image, svg, replace }: { topic: string; image: string; svg: string; replace?: boolean }) => {
+    const rel = image.replace(/^(\.\/)+/, '').replace(`${topicDir(topic)}/`, '');
+    const job = await call<JobSummary>('POST', `/api/topic/${topic}/diagram`, { image: rel, svg, replace: !!replace });
+    return awaitJob(job.id, 60);
   }));
 
   s.registerTool('read_document', {
@@ -324,9 +439,11 @@ function buildServer(call: Call): McpServer {
     `Review the NUCS QA item ${item}.\n\n`
     + `1. get_qa_item to see its verdict and the comments already made; don't repeat those.\n`
     + `2. For a video: get_topic_source (en and zh) and get_subtitles (zh), and compare the Mandarin narration and subtitles with the English `
-    + `script slide by slide. For an activity: read_document the .zh.md and the English activity.md beside it.\n`
+    + `script slide by slide. Look at the Mandarin slides with get_rendered_slide (lang zh) where the text or a translated image matters. `
+    + `For an activity: read_document the .zh.md and the English activity.md beside it.\n`
     + `3. Look for: meaning changed or lost, untranslated or machine-literal phrasing, inconsistent terminology across the module, `
-    + `subtitle text that does not match the narration, and anything a Mandarin-speaking student would stumble on.\n`
+    + `subtitle text that does not match the narration, English left in a slide or image, text that overflows or is cut off, and `
+    + `anything a Mandarin-speaking student would stumble on.\n`
     + `4. List what you found, most serious first, each with its anchor (video seconds from the subtitle timings, or activity line) `
     + `and, where you can, replacement text.\n`
     + `5. Ask me which to post, then add_qa_comment for those (kind suggestion when you give replacement text). `
@@ -365,6 +482,21 @@ function buildServer(call: Call): McpServer {
     + `3. If I fix the edit and re-export, run step 1 again on the new file.\n`
     + `4. When I say I'm happy, accept_aligned_subtitles(topic: "${topic}"). Only use replace: true if I agree to overwrite a `
     + `different recorded SRT. Never change any timestamps.`));
+
+  s.registerPrompt('redraw_diagrams', {
+    title: 'Redraw figures as translatable diagrams',
+    description: "Turn a topic's PNG figures into SVG diagrams with live text, so the translator gets their words rather than pictures.",
+    argsSchema: { topic: z.string().describe('e.g. KV7015-U01-T03') },
+  }, ({ topic }) => user(
+    `Redraw the figures in ${topic} as SVG diagrams the translator can work from.\n\n`
+    + `1. get_diagram_words(topic: "${topic}") for the images that are not diagrams yet, and get_topic for which slide shows each and its `
+    + `alt text and narration.\n`
+    + `2. Look at each with get_slide_image. Say which are diagrams (boxes, arrows, labels: worth redrawing) and which are photos, `
+    + `screenshots or charts of real data (leave those as images). Ask me which to redraw.\n`
+    + `3. For each one I pick, draw an SVG that keeps its structure and wording, following save_diagram_svg's drawing rules. Show it to me `
+    + `with its list of words, and change it if I ask.\n`
+    + `4. When I approve one, save_diagram_svg. Report any warnings, then get_rendered_slide only if the topic has been re-rendered.\n`
+    + `5. At the end, get_diagram_words again and show me diagrams_md: that is what goes to the translator in the next Transfer export.`));
 
   s.registerPrompt('import_tutor_content', {
     title: 'Import tutor content',
@@ -422,7 +554,16 @@ export function registerMcpRoutes(f: FastifyInstance, internalSecret: string): v
       }
       return data as T;
     };
-    const server = buildServer(call);
+    const fetchFile: FetchFile = async (path) => {
+      const res = await f.inject({
+        method: 'GET', url: `/files/${path.split('/').map(encodeURIComponent).join('/')}`,
+        headers: { [INTERNAL_HEADER]: internalSecret, [INTERNAL_AS_HEADER]: email },
+      });
+      if (res.statusCode === 404) return null;
+      if (res.statusCode >= 400) throw new ToolError(`Could not read ${path} (HTTP ${res.statusCode}).`);
+      return { bytes: res.rawPayload, type: String(res.headers['content-type'] || '') };
+    };
+    const server = buildServer(call, fetchFile);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     reply.hijack();
     reply.raw.on('close', () => { void transport.close(); void server.close(); });

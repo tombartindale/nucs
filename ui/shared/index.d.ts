@@ -124,7 +124,9 @@ export type Queried<T> = T & { exit_code: number };
 // -- bcn show: its schema leaves these open, so they are spelled out here from real output ------
 export interface ShowSlide {
   index: number; title: string; line: number; content_html: string; narration: string; paragraphs: string[];
-  words: number; running_words: number; words_ok: boolean; images: string[];
+  words: number; running_words: number; words_ok: boolean;
+  /** The images on the slide: path from the programme root (KV7015/U01/T01/assets/x.png), alt text as written. */
+  images: Array<{ alt: string; path: string }>;
 }
 export interface ShowScript {
   front: { topic_id?: string; title?: string; minutes?: string | number; lang?: string; [k: string]: unknown };

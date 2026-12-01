@@ -24,7 +24,7 @@ import { SESSION_COOKIE } from './auth.js';
 import { Backups } from './backups.js';
 import { BadRequest, BcnError, Forbidden } from './errors.js';
 import { buildIcs, type IcsEvent } from './ics.js';
-import { LOCAL, overlaps } from './jobs.js';
+import { LOCAL, overlaps, VALUE_ARGS } from './jobs.js';
 import { INTERNAL_AS_HEADER, INTERNAL_HEADER, registerMcpRoutes } from './mcp.js';
 import { mimeType, withCharset } from './mime.js';
 import { MediaStore } from './media-store.js';
@@ -893,6 +893,31 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
     const args: JobArgs = { import: file };
     if (req.query.replace === '1') args.replace = true;
     const job = await app.jobs.submit('transfer', [app.targetRel(id)], args, `media ${viaLabel(req, 'aligned SRT')} · ${id}`, await jobBy(req));
+    return reply.code(202).send(job);
+  });
+
+  // Slide diagrams: a topic's images, which are SVG diagrams with live text (and the words the
+  // translator gets for each), and saving an SVG drawn to replace one of its PNG figures
+  // (bcn diagram). The SVG arrives as text, never a path: it is written here, then bcn checks it.
+  f.get(`/api/topic/:id(${TOPIC})/diagrams`, async (req: Req) => {
+    const env = await app.bcn.query<AnyEnvelope>('diagram', [app.targetPath(app.targetRel(req.params.id))], 60_000);
+    if (env.exit_code !== 0) throw new BadRequest(env.diagnostics.map((d) => d.message).join(' ') || 'bcn diagram failed.');
+    return env.results[0];
+  });
+  f.post(`/api/topic/:id(${TOPIC})/diagram`, async (req: Req, reply) => {
+    const id = req.params.id;
+    const data = await readJson(req);
+    const image = String(data.image ?? '');
+    const svg = String(data.svg ?? '');
+    if (!VALUE_ARGS.image.test(image)) throw new BadRequest('image must be the slide image the diagram replaces, under assets/ (e.g. assets/funnel.png).');
+    if (!svg.trim()) throw new BadRequest('svg is empty.');
+    const d = join(app.dataDir, 'diagrams');
+    mkdirSync(d, { recursive: true });
+    const file = join(d, `${stamp()}.svg`);
+    writeFileSync(file, svg, 'utf8');
+    const args: JobArgs = { image, from: file };
+    if (data.replace === true) args.replace = true;
+    const job = await app.jobs.submit('diagram', [app.targetRel(id)], args, `diagram ${viaLabel(req, image)} · ${id}`, await jobBy(req));
     return reply.code(202).send(job);
   });
 

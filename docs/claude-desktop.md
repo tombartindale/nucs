@@ -35,6 +35,8 @@ Claude Desktop ──stdio──▶ NUCS extension (on your computer) ──HTTP
 | "Review video:KV7015-U01-T03" | the `review_qa_item` prompt: the English and Mandarin scripts, the Mandarin subtitles, and the existing comments, then a proposed list of anchored comments. It posts only the ones you choose. |
 | "Which QA items need attention in KV7015?" | `list_qa_items` |
 | "Correct the subtitles for KV7015-U01-T03, the Premiere export is in Downloads" | the `align_subtitles` prompt, or your `srt-script-align` skill. `align_subtitles_from_disk` sends the export to NUCS, which aligns it against the script it holds using the skill's own aligner. Claude goes through the report with you: changes, unspoken script text, retakes and gaps. Re-export and it aligns again. When you're happy, `accept_aligned_subtitles` makes it the recorded SRT. Don't attach the SRT to the chat; just say where it's saved. |
+| "Redraw the figures in KV7015-U02-T04 so they can be translated" | the `redraw_diagrams` prompt: `get_slide_image` to look at each PNG figure, a proposed SVG with live text for each diagram you pick, `save_diagram_svg` once you approve it, and finally the word list the translator will get. Photos and real-data charts stay as images. |
+| "Show me slide 3 of KV7015-U01-T03 in Mandarin" | `get_rendered_slide` |
 | "Reconcile KV7015" | the `reconcile_module` prompt: the course map against the topics that were built (titles, order, minutes, outcome coverage), and assessment alignment. It changes nothing. |
 
 The prompts are listed in Claude Desktop's **+** menu under NUCS.
@@ -46,6 +48,10 @@ The prompts are listed in Claude Desktop's **+** menu under NUCS.
 | `programme_overview(module?)` | no | Modules, units, stage counts and documents. With a module, also every topic's English and Mandarin state. |
 | `get_topic(topic, lang)` | no | The parsed script for each slide (title, narration, word counts), plus the cues and subtitle files |
 | `get_topic_source(topic, lang)` | no | The raw `topic.md` or `topic.zh.md` |
+| `get_slide_image(topic, path, lang)` | no | An image a slide shows (`assets/…`), as a picture Claude can see; with `zh`, the translator's version when there is one. SVG diagrams come back as their source. |
+| `get_rendered_slide(topic, slide, lang)` | no | One slide as NUCS rendered it, once the topic has been rendered |
+| `get_diagram_words(topic)` | no | The topic's SVG diagrams with the words the translator gets (the exact `<topic>.diagrams.md`), and the images that aren't diagrams |
+| `save_diagram_svg(topic, image, svg, replace?)` | yes | Saves an SVG Claude drew in place of a PNG figure: `assets/<name>.svg`, with the slides in `topic.md` and `topic.zh.md` pointed at it. The PNG stays on disk; the old scripts go to `.history/`. Refuses an SVG without live text, and won't overwrite a different SVG unless you agree. Call it again with the SVG's name to revise a diagram. |
 | `read_document(path)` | no | The course map, asset requests, reading list, an assignment or an activity (English or Mandarin) |
 | `get_subtitles(topic, lang)` | no | The SRT text: the aligned version if one exists, otherwise the editor's |
 | `get_diagnostics(path?)` | no | The outstanding diagnostics |

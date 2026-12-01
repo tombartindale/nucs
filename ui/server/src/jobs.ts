@@ -18,7 +18,7 @@ export const STALL_MS = 10_000;
 
 // What the browser may ask for. Anything else is refused.
 export const COMMANDS = new Set(['validate', 'render', 'script', 'bumpers', 'cues', 'caption', 'subtitles', 'compose', 'package', 'qa',
-  'review', 'intake', 'translation', 'transfer', 'sync', 'ack', 'mark', 'edit', 'docedit', 'qti', 'coursemap', 'docpdf', 'readinglist', 'project', 'media']);
+  'review', 'intake', 'translation', 'transfer', 'sync', 'ack', 'mark', 'edit', 'docedit', 'qti', 'coursemap', 'docpdf', 'readinglist', 'project', 'media', 'diagram']);
 export const FLAG_ARGS = ['force', 'no_bumpers', 'draft', 'dump_narration', 'accept', 'clear', 'applied', 'dry_run', 'export', 'pull', 'push', 'media', 'slides', 'handouts', 'nested', 'full', 'init', 'replace'];
 export const VALUE_ARGS: Record<string, RegExp> = {
   // bcn transfer --export: what goes in the zip (bcn/handover.py's part ids, each optionally
@@ -60,9 +60,12 @@ export const VALUE_ARGS: Record<string, RegExp> = {
   new: /^[A-Z]{2}\d{4}$/,
   title: /^[^\x00-\x1f]{1,120}$/,
   units: /^([1-9]|[12]\d|30)$/,
+  // bcn diagram: the slide image an SVG replaces, or the diagram being revised (the SVG itself is a
+  // server-written `from` file).
+  image: /^(\.\/)?assets\/[A-Za-z0-9 _.()\/-]{1,200}\.(png|jpe?g|gif|webp|svg)$/i,
 };
 // The order value arguments are passed to bcn in. Shared with the worker's argv builder.
-export const VALUE_ORDER = ['include', 'preset', 'lang', 'theme', 'set', 'unset', 'item', 'correct', 'cue', 'caption_text', 'cues_json', 'from', 'assets', 'by', 'prefer', 'fingerprint', 'note', 'mark', 'expect_sha', 'doc', 'upload_key', 'new', 'title', 'units'];
+export const VALUE_ORDER = ['include', 'preset', 'lang', 'theme', 'set', 'unset', 'item', 'correct', 'cue', 'caption_text', 'cues_json', 'from', 'assets', 'by', 'prefer', 'fingerprint', 'note', 'mark', 'expect_sha', 'doc', 'upload_key', 'new', 'title', 'units', 'image'];
 export const PIPELINE = new Set(['validate', 'render', 'script', 'bumpers', 'cues', 'subtitles', 'compose', 'package', 'qa']);
 
 /** Two targets overlap when one contains the other ('.' is the whole programme). */

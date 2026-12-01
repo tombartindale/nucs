@@ -141,6 +141,14 @@ CODES: dict[str, tuple[str, str]] = {
     # --- subalign (correcting an editor's SRT against the script) ---------
     "SUBALIGN_NO_SCRIPT": ("error", "The topic's script has no narration to align subtitles to."),
     "SUBALIGN_SRT_INVALID": ("error", "The SRT to align could not be read."),
+    # --- diagram ---------------------------------------------------------
+    "DIAGRAM_SAVED": ("info", "A slide image was replaced by an SVG diagram, and the slides now show it."),
+    "DIAGRAM_INVALID": ("error", "The file given as a diagram is not an SVG bcn can read."),
+    "DIAGRAM_NO_TEXT": ("error", "The SVG has no live text, so it could not be translated by its words."),
+    "DIAGRAM_EXISTS": ("error", "A different SVG of that name already exists; nothing was written."),
+    "DIAGRAM_NOT_ON_SLIDE": ("error", "The image to replace is not shown on any slide of the topic."),
+    "DIAGRAM_LAYOUT": ("warn", "The SVG breaks a drawing rule for diagrams (viewBox, size, embedded images)."),
+    "DIAGRAM_TRANSLATION_PENDING": ("warn", "A translated version of the replaced image is no longer shown; the diagram's words need translating."),
     # --- translation -----------------------------------------------------
     "XL_NOT_READY": ("error", "A topic is not ready to export for translation."),
     "XL_EXPORTED": ("info", "A topic was exported for translation."),
