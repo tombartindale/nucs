@@ -1,0 +1,61 @@
+name: Tests
+
+# Runs both suites on every push and pull request, so a test that starts failing is seen the
+# day it breaks rather than weeks later.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    # Debian 13's ffmpeg is 7.1, the version bcn is pinned to (tooling/bcn/tools.py) and the
+    # Docker image builds, so the tests that probe and encode run here instead of skipping.
+    container: debian:trixie
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # The server tests give each file a fresh database of its own on this server.
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/postgres
+    steps:
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ffmpeg python3 python3-venv git ca-certificates
+          ffmpeg -version | head -1
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Python environment
+        run: |
+          python3 -m venv tooling/.venv
+          tooling/.venv/bin/pip install -q -e "tooling[test]"
+          cd tooling/node && npm ci --no-audit --no-fund
+
+      - name: Python tests
+        working-directory: tooling
+        run: .venv/bin/python -m pytest -q -rs
+
+      - name: UI dependencies
+        working-directory: ui
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        working-directory: ui
+        run: npm run typecheck
+
+      - name: Server tests
+        working-directory: ui
+        run: npm test
