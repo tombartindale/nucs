@@ -83,9 +83,9 @@ section::before {
 
 ---
 
-## An image
+## A diagram
 
-![Funnel](../../example/KV7015/U01/T01/assets/funnel.png)
+![A funnel narrowing from topic to constraints to question](theme-preview.svg)
 
 ---
 
