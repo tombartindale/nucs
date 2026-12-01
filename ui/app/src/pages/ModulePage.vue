@@ -15,7 +15,7 @@ import { fmtAgo, fmtMinutes, LANG_NAME, plural, STAGE_LABEL, STEP_HELP, topicPat
 import { bumperStatus, markDone, markImplied, translated } from '@/progress';
 import { useBeacon } from '@/stores/beacon';
 
-const BULK = ['validate', 'render', 'script', 'bumpers', 'cues', 'compose', 'package'];
+const BULK = ['validate', 'render', 'script', 'bumpers', 'cues', 'subtitles', 'compose', 'package'];
 const props = defineProps<{ module: string }>();
 const route = useRoute();
 const beacon = useBeacon();
@@ -224,7 +224,9 @@ async function bulk(command: string) {
     lines: [
       { text: `This runs ${cli} on ${plural(ids.size, 'topic')} (${command === 'cues' ? 'English; Mandarin inherits cues' : LANG_NAME[state.lang]}), as ${plural(targets.length, 'invocation')}:`, strong: cli },
       { text: targets.join('  '), mono: true },
-      force ? 'Force rebuilds topics whose outputs are already current.' : 'Topics whose outputs are already current are skipped.',
+      // subtitles always re-runs its checks; it rewrites a file only when the content changes.
+      command === 'subtitles' ? 'Every selected topic is checked again; a subtitle file is only rewritten when its content changes.'
+        : force ? 'Force rebuilds topics whose outputs are already current.' : 'Topics whose outputs are already current are skipped.',
       ...(command === 'compose' ? ['This makes the final, full-quality video with its intro and outro (not a draft). A topic whose slides or bumpers are out of date is refused: run render and bumpers first.'] : []),
     ],
   });
