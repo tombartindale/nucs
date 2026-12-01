@@ -138,6 +138,9 @@ CODES: dict[str, tuple[str, str]] = {
     "MODULE_CODE_INVALID": ("error", "A new module's code is not two capital letters and four digits."),
     "MODULE_EXISTS": ("error", "A module with that code already exists, so it was not created."),
     "PROJECT_SOURCE_MISSING": ("error", "The Claude Project instructions and templates (authoring/) are not installed."),
+    # --- subalign (correcting an editor's SRT against the script) ---------
+    "SUBALIGN_NO_SCRIPT": ("error", "The topic's script has no narration to align subtitles to."),
+    "SUBALIGN_SRT_INVALID": ("error", "The SRT to align could not be read."),
     # --- translation -----------------------------------------------------
     "XL_NOT_READY": ("error", "A topic is not ready to export for translation."),
     "XL_EXPORTED": ("info", "A topic was exported for translation."),

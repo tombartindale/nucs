@@ -131,4 +131,47 @@ describe('upload_subtitles_from_disk', () => {
   });
 });
 
+describe('align_subtitles_from_disk', () => {
+  it("corrects the editor's SRT against NUCS's script as a draft, and installs it only when accepted", async () => {
+    const c = await extension(token, [allowed]);
+    expect((await c.listTools()).tools.map((t) => t.name)).toEqual(expect.arrayContaining(['align_subtitles_from_disk', 'accept_aligned_subtitles']));
+    expect((await c.listPrompts()).prompts.map((p) => p.name)).toContain('align_subtitles');
+    const stored = join(b.root, 'KV7015/U01/T01/edit/master.srt');
+    const before = readFileSync(stored);
+    // Premiere's rough export: right timings, speech-recognition text (lower case, no punctuation).
+    const rough = before.toString('utf8').replace(/^\uFEFF/, '').split(/\r?\n\r?\n/).filter(Boolean)
+      .map((blk) => { const ls = blk.split(/\r?\n/); return [ls[0], ls[1], ls.slice(2).join(' ').toLowerCase().replace(/[.,]/g, '')].join('\n'); })
+      .join('\n\n') + '\n';
+    const folder = join(allowed, 'premiere');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'something-else.srt'), '1\n00:00:01,000 --> 00:00:02,000\nnot this one\n');
+    writeFileSync(join(folder, 'KV7015-U01-T01_mp4.srt'), rough);
+
+    const aligned = await c.callTool({ name: 'align_subtitles_from_disk', arguments: { topic: 'KV7015-U01-T01', path: folder } });
+    expect(aligned.isError).toBeFalsy();
+    const t = textOf(aligned);
+    expect(t).toContain('KV7015-U01-T01_mp4.srt');  // the one named for the topic, not just the newest
+    expect(t).toContain('cues_changed');
+    expect(readFileSync(stored).equals(before)).toBe(true);  // a draft only
+
+    const draft = await c.callTool({ name: 'get_aligned_subtitles', arguments: { topic: 'KV7015-U01-T01' } });
+    const d = JSON.parse(textOf(draft)) as { script_changed: boolean; srt: string };
+    expect(d.script_changed).toBe(false);
+    expect(d.srt).toMatch(/[A-Z][^\n]*[.,]/);  // the script's capitals and punctuation are back
+
+    const accepted = await c.callTool({ name: 'accept_aligned_subtitles', arguments: { topic: 'KV7015-U01-T01', replace: true } });
+    expect(accepted.isError).toBeFalsy();
+    expect(readFileSync(stored).equals(readFileSync(join(b.root, 'KV7015/U01/T01/build/align/aligned.srt')))).toBe(true);
+  });
+
+  it('refuses to accept a draft aligned against an older script', async () => {
+    const c = await extension(token, [allowed]);
+    const script = join(b.root, 'KV7015/U01/T01/topic.md');
+    writeFileSync(script, readFileSync(script, 'utf8').replace('rather broad', 'very broad'));
+    const r = await c.callTool({ name: 'accept_aligned_subtitles', arguments: { topic: 'KV7015-U01-T01', replace: true } });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toMatch(/script has changed/);
+  });
+});
+
 afterAll(() => { try { rmSync(join(allowed, '..'), { recursive: true, force: true }); } catch { /* fine */ } });

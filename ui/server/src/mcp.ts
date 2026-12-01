@@ -282,6 +282,30 @@ function buildServer(call: Call): McpServer {
     annotations: { destructiveHint: true },
   }, tool(async (a: { text: string; path?: string; replace?: boolean }) => intake(a, false)));
 
+  // -- subtitle alignment ---------------------------------------------------------------------------
+  // The editor's SRT goes in through the extension's align_subtitles_from_disk (it has to read
+  // the file on the person's computer); the draft it leaves in NUCS is read and accepted here.
+  s.registerTool('get_aligned_subtitles', {
+    title: "A topic's aligned SRT draft",
+    description: "The draft left by align_subtitles_from_disk: the corrected SRT text and its report (cues changed, script text never "
+      + 'spoken, cues removed for matching no script, short cues beside long gaps that are likely retakes). script_changed means the '
+      + 'script was edited after aligning, so align again before accepting. Nothing in the draft is the recorded SRT until accepted.',
+    inputSchema: { topic: TOPIC_ID },
+    annotations: { readOnlyHint: true },
+  }, tool(async ({ topic }: { topic: string }) => call('GET', `/api/topic/${topic}/subtitles/aligned`)));
+
+  s.registerTool('accept_aligned_subtitles', {
+    title: 'Accept the aligned SRT',
+    description: "Installs the topic's aligned SRT draft as its recorded English subtitles (edit/master.srt). Only once the person has "
+      + 'gone through the alignment report and said they are happy. If the topic already has a different recorded SRT, nothing is '
+      + 'replaced and the difference is reported; pass replace=true only after the person has agreed to overwrite it.',
+    inputSchema: { topic: TOPIC_ID, replace: z.boolean().default(false) },
+    annotations: { destructiveHint: true },
+  }, tool(async ({ topic, replace }: { topic: string; replace?: boolean }) => {
+    const job = await call<JobSummary>('POST', `/api/topic/${topic}/subtitles/accept${replace ? '?replace=1' : ''}`, {});
+    return awaitJob(job.id, 120);
+  }));
+
   s.registerTool('get_job_result', {
     title: 'Job result',
     description: 'Waits for a NUCS job (e.g. an intake started by import_from_disk) and returns its outcome and diagnostics.',
@@ -322,6 +346,25 @@ function buildServer(call: Call): McpServer {
     + `build on each other, the portfolio introduced early, and no narration that commits to marking criteria (search the topic sources `
     + `where needed).\n`
     + `5. Report a table of discrepancies, each with where it is and a suggested fix. Change nothing.`));
+
+  s.registerPrompt('align_subtitles', {
+    title: 'Correct subtitles against the script',
+    description: "Correct the video editor's rough SRT for a topic against its script in NUCS, go through the retakes and gaps, then install it.",
+    argsSchema: {
+      topic: z.string().describe('e.g. KV7015-U01-T03'),
+      path: z.string().optional().describe("the editor's SRT on this computer, or a folder to take the newest .srt from (default ~/Downloads)"),
+    },
+  }, ({ topic, path }) => user(
+    `Correct the subtitles for ${topic}.\n\n`
+    + `1. align_subtitles_from_disk(topic: "${topic}", path: "${path || '~/Downloads'}"). NUCS aligns the editor's SRT to the validated `
+    + `script it holds, so don't ask me for the script, and don't run any alignment yourself. Confirm which file it used.\n`
+    + `2. Tell me briefly: how many cues changed; any script text not spoken (quote it: it needs a retake or the edit is missing it); `
+    + `cues removed because they match no script (with timecodes: likely a retake or a false start left in the edit); and the REVIEW `
+    + `flags (short cues beside long gaps, with timecodes). Then a few changed cues where I may have deliberately said something `
+    + `different from the script, which the subtitles will now disagree with.\n`
+    + `3. If I fix the edit and re-export, run step 1 again on the new file.\n`
+    + `4. When I say I'm happy, accept_aligned_subtitles(topic: "${topic}"). Only use replace: true if I agree to overwrite a `
+    + `different recorded SRT. Never change any timestamps.`));
 
   s.registerPrompt('import_tutor_content', {
     title: 'Import tutor content',

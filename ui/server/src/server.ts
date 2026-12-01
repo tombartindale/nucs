@@ -5,7 +5,7 @@
 // via ALLOWED_HOSTS, since this now typically runs behind a reverse proxy on a real
 // hostname rather than only ever being reached at localhost. Login (see auth.ts) is the
 // actual access control; this check is a defense-in-depth CSRF guard, not the only gate.
-import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -16,7 +16,7 @@ import cookie from '@fastify/cookie';
 import extractZip from 'extract-zip';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import type {
-  BcnDiagnosticsEnvelope, BcnDoceditEnvelope, BcnEditEnvelope, BcnReviewEnvelope, BcnStatusEnvelope, BcnSyncEnvelope, BcnThemecheckEnvelope,
+  AnyEnvelope, BcnDiagnosticsEnvelope, BcnDoceditEnvelope, BcnEditEnvelope, BcnReviewEnvelope, BcnStatusEnvelope, BcnSyncEnvelope, BcnThemecheckEnvelope,
   BootResponse, JobArgs, ModuleNotesRequest, QaCommentRequest, QaItemResponse, QaListResponse, QaResolveRequest, QaStatusRequest, ModulePlanRemindResponse, ModulePlanRequest, ModulePlanResponse, PlansSummaryResponse, ShowEnvelope, UnitPlanRequest,
 } from '@beacon/shared';
 import type { App } from './app.js';
@@ -119,7 +119,7 @@ const PUBLIC_PATHS = new Set(['/api/auth/request-link', '/api/auth/verify', '/ap
 // import_from_disk and upload_subtitles_from_disk. Nowhere else: a token is not a way into
 // the rest of the API.
 const BEARER_PATHS = new Set(['/mcp', '/api/intake/upload']);
-const BEARER_TOPIC_MEDIA = /^\/api\/topic\/[A-Z]{2}\d{4}-U\d{2}-T\d{2}\/media$/;
+const BEARER_TOPIC_MEDIA = /^\/api\/topic\/[A-Z]{2}\d{4}-U\d{2}-T\d{2}\/(media|subtitles\/align)$/;
 
 /** Who a request acts as, and whether it came through Claude (the MCP endpoint). */
 type Who = FastifyRequest & { email?: string; via?: 'claude' };
@@ -836,6 +836,63 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
     const args: JobArgs = { import: file };
     if (req.query.replace === '1') args.replace = true;
     const job = await app.jobs.submit('transfer', [app.targetRel(id)], args, `media ${viaLabel(req, basename(file))} · ${id}`, await jobBy(req));
+    return reply.code(202).send(job);
+  });
+
+  // Subtitle alignment: the editor's rough SRT (e.g. Premiere's export) corrected against the
+  // topic's script by bcn subalign, the same aligner as the srt-script-align Claude skill. The
+  // result is a draft in <topic>/build/align/; nothing is installed until it is accepted, which
+  // goes through the same import (and the same refusal to replace a different SRT) as an upload.
+  const SRT_MAX = 2 * 1024 * 1024;
+  const alignDir = (id: string) => join(app.root, app.targetRel(id), 'build', 'align');
+  type AlignReport = { script_sha256?: string; created?: string; [k: string]: unknown };
+  function readAlignment(id: string): { report: AlignReport; srt: string; scriptChanged: boolean } | null {
+    const dir = alignDir(id);
+    if (!existsSync(join(dir, 'aligned.srt')) || !existsSync(join(dir, 'report.json'))) return null;
+    const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')) as AlignReport;
+    const script = join(app.root, app.targetRel(id), 'topic.md');
+    const scriptChanged = !existsSync(script) || sha256(readFileSync(script)) !== report.script_sha256;
+    return { report, srt: readFileSync(join(dir, 'aligned.srt'), 'utf8').replace(/^\uFEFF/, ''), scriptChanged };
+  }
+
+  f.post(`/api/topic/:id(${TOPIC})/subtitles/align`, { bodyLimit: SRT_MAX }, async (req: Req) => {
+    const n = Number(req.headers['content-length'] || 0);
+    if (!(n > 0) || n > SRT_MAX) throw new BadRequest('Upload is empty or too large to be a subtitle file.');
+    const id = req.params.id;
+    if (!existsSync(join(app.root, app.targetRel(id), 'topic.md'))) throw new BadRequest(`${id} has no script (topic.md) to align to.`);
+    const d = mkdtempSync(join(app.dataDir, 'align-'));
+    const file = join(d, `${id}.srt`);
+    try {
+      await pipeline(req.body as IncomingMessage, createWriteStream(file));
+      const env = await app.bcn.query<AnyEnvelope>('subalign', [join(app.root, app.targetRel(id)), '--srt', file], 120_000);
+      if (!env.ok) {
+        const why = env.diagnostics.find((x) => x.level === 'error')?.message ?? 'The SRT could not be aligned.';
+        throw new BadRequest(why);
+      }
+      return env.results[0];
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  f.get(`/api/topic/:id(${TOPIC})/subtitles/aligned`, async (req: Req, reply) => {
+    const a = readAlignment(req.params.id);
+    if (!a) return reply.code(404).send({ error: `${req.params.id} has no aligned SRT waiting. Align the editor's SRT first.` });
+    return { topic: req.params.id, script_changed: a.scriptChanged, report: a.report, srt: a.srt };
+  });
+
+  f.post(`/api/topic/:id(${TOPIC})/subtitles/accept`, async (req: Req, reply) => {
+    const id = req.params.id;
+    const a = readAlignment(id);
+    if (!a) return reply.code(404).send({ error: `${id} has no aligned SRT waiting. Align the editor's SRT first.` });
+    if (a.scriptChanged) throw new BadRequest(`${id}'s script has changed since the SRT was aligned. Align it again against the current script.`);
+    const dir = join(app.root, 'transfer', 'incoming', `media-${stamp()}`);
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${id}.srt`);
+    copyFileSync(join(alignDir(id), 'aligned.srt'), file);
+    const args: JobArgs = { import: file };
+    if (req.query.replace === '1') args.replace = true;
+    const job = await app.jobs.submit('transfer', [app.targetRel(id)], args, `media ${viaLabel(req, 'aligned SRT')} · ${id}`, await jobBy(req));
     return reply.code(202).send(job);
   });
 
