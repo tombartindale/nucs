@@ -147,7 +147,9 @@ def subtitles_topic(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, la
                 if len(new.split("\n")) > sc["max_lines"]:
                     r.diagnostics.append(Diagnostic("SRT_LINE_LENGTH", f"Cue {c.index} needs {len(new.splitlines())} lines at {width} characters; timings are not changed to fit.",
                                                     level="warn", topic=t.id, lang=lang, file=rel, line=c.line))
-    for c in cues:
+    # English only: the Mandarin timings are the translator's (see above), and a long cue there
+    # is usually two English cues merged on purpose for reading speed, already checked by a person.
+    for c in cues if lang == "en" else []:
         if c.end - c.start > sc["max_cue_seconds"]:
             r.diagnostics.append(Diagnostic("SRT_CUE_DURATION", f"Cue {c.index} lasts {c.end - c.start:.1f}s; the maximum is {sc['max_cue_seconds']}s.",
                                             topic=t.id, lang=lang, file=rel, line=c.line))
