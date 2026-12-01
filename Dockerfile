@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # One image, two roles: the "api" (Fastify server) and the "worker" (job runner)
 # started with different commands from docker-compose.yml. Mirrors scripts/setup.sh:
 # Python venv for bcn, pinned Marp toolchain, pinned Chrome for Testing, ffmpeg 7.1,
@@ -48,7 +49,8 @@ RUN curl -fsSL -o ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VER
 FROM base AS tooling
 WORKDIR /app
 # Ordered so the slow, rarely-changing installs stay cached when only bcn's own code
-# changes: Node packages and Chrome first, then Python dependencies, then bcn itself.
+# changes: Node packages and Chrome first, then Python dependencies. bcn's own code is
+# copied straight into the final image, not through this stage.
 COPY tooling/node/package.json tooling/node/package-lock.json tooling/node/
 RUN cd tooling/node && npm ci --no-audit --no-fund
 
@@ -60,16 +62,30 @@ RUN CHROME_VERSION=$(python3 -c "import re;print(re.search(r'CHROME_VERSION = \"
     && cd tooling/node \
     && npx --no-install @puppeteer/browsers install "chrome@${CHROME_VERSION}" --path /app/tooling/vendor/chrome
 
-# bcn's dependencies (the [s3] extra) before its source, so they install once; bcn itself
-# is then an editable install with nothing left to fetch.
-COPY tooling/pyproject.toml tooling/pyproject.toml
+# bcn's dependencies (the [s3] extra) only. bcn itself is not pip-installed: the final
+# image copies the venv as its own layer, so the venv must not change when bcn's code
+# does. Instead a .pth file puts /app/tooling on sys.path (bcn finds its files from
+# __file__, so it runs from source exactly as an editable install did), and bin/bcn is
+# the same launcher pip would write for pyproject's [project.scripts] entry.
 RUN python3 -m venv tooling/.venv \
-    && tooling/.venv/bin/pip install --no-cache-dir -q "boto3>=1.34" "setuptools>=68"
-COPY tooling/bcn tooling/bcn
-RUN tooling/.venv/bin/pip install --no-cache-dir -q --no-deps --no-build-isolation -e "tooling[s3]"
+    && tooling/.venv/bin/pip install --no-cache-dir -q "boto3>=1.34" \
+    && echo /app/tooling > "$(tooling/.venv/bin/python -c 'import sysconfig;print(sysconfig.get_path("purelib"))')/bcn-source.pth" \
+    && printf '#!/app/tooling/.venv/bin/python\nimport sys\nfrom bcn.cli import main\nsys.exit(main())\n' > tooling/.venv/bin/bcn \
+    && chmod +x tooling/.venv/bin/bcn
 
-COPY tooling/node/*.mjs tooling/node/
-COPY tooling/themes tooling/themes
+# -- ui-deps: the server's runtime packages only ----------------------------------------
+# Built from the lockfiles alone, so this layer changes only when dependencies do, not on
+# every source change. Production dependencies of the server workspace only: the build
+# toolchain (Quasar, Vite, TypeScript, vitest...) stays in ui-build. @beacon/shared is
+# imported for types only, so nothing from it is needed at runtime.
+FROM base AS ui-deps
+WORKDIR /app/ui
+COPY ui/package.json ui/package-lock.json ./
+COPY ui/shared/package.json shared/
+COPY ui/server/package.json server/
+COPY ui/app/package.json app/
+COPY ui/desktop-extension/package.json desktop-extension/
+RUN npm ci --omit=dev --no-audit --no-fund --ignore-scripts --workspace=server --include-workspace-root
 
 # -- ui: build the Fastify server and the Quasar SPA ------------------------------------
 FROM base AS ui-build
@@ -104,26 +120,40 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libx264-164 libx265-199 libvpx7 libmp3lame0 libopus0 zlib1g libass9 libfontconfig1 libharfbuzz0b \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=ffmpeg-build /opt/ffmpeg/bin/ffmpeg /opt/ffmpeg/bin/ffprobe /usr/local/bin/
-COPY --from=tooling /app/tooling /app/tooling
-# The Claude Project instructions and templates bcn project renders into each module's pack.
-COPY authoring /app/authoring
-COPY --from=ui-build /app/ui/server/dist ui/server/dist
-COPY --from=ui-build /app/ui/server/package.json ui/server/package.json
-COPY --from=ui-build /app/ui/server/bin ui/server/bin
+# Layer order matters for pulls, not just builds: a server updating to a new image only
+# downloads the layers whose content changed. So the large, rarely-changing parts each get
+# their own layer, first, and the project's own code comes last in small layers; a change
+# to bcn or the UI then ships a few MB instead of Chrome, the venv and node_modules again.
+# --link makes each COPY independent of the layers before it, so a changed layer does not
+# force the ones after it to be rebuilt (and possibly re-pushed under a new digest).
+COPY --link --from=ffmpeg-build /opt/ffmpeg/bin/ffmpeg /opt/ffmpeg/bin/ffprobe /usr/local/bin/
+COPY --link --from=tooling /app/tooling/vendor /app/tooling/vendor
+COPY --link --from=tooling /app/tooling/node/node_modules /app/tooling/node/node_modules
+COPY --link --from=tooling /app/tooling/.venv /app/tooling/.venv
 # npm workspaces hoist dependencies to the workspace root's node_modules, not into each
-# workspace's own directory, so the whole root is copied rather than ui/server/node_modules
-# (which does not exist as a separate tree).
-COPY --from=ui-build /app/ui/node_modules ui/node_modules
-COPY --from=ui-build /app/ui/app/dist/spa ui/app/dist/spa
-# The Claude Desktop extension, served to signed-in users at /api/mcp/extension.
-COPY --from=ui-build /app/ui/desktop-extension/dist/nucs.mcpb ui/desktop-extension/dist/nucs.mcpb
+# workspace's own directory, so the root tree is copied (ui/server/node_modules does not
+# exist as a separate tree).
+COPY --link --from=ui-deps /app/ui/node_modules /app/ui/node_modules
 
 # A bare programme root with no modules, baked in so a fresh deployment's empty
 # /data/programme volume (Docker seeds a new named volume from the image's content at
 # its mount point) boots straight to a working, empty UI instead of a startup error.
 # Overwritten in place by deploy/import-programme.sh once there's real content to import.
-COPY deploy/default-programme/ /data/programme/
+COPY --link deploy/default-programme/ /data/programme/
+# The Claude Project instructions and templates bcn project renders into each module's pack.
+COPY --link authoring /app/authoring
+
+# The project's own code: small layers, changed by most releases.
+COPY --link tooling/themes /app/tooling/themes
+COPY --link tooling/pyproject.toml /app/tooling/pyproject.toml
+COPY --link tooling/node/package.json tooling/node/package-lock.json tooling/node/*.mjs /app/tooling/node/
+COPY --link tooling/bcn /app/tooling/bcn
+COPY --link --from=ui-build /app/ui/server/package.json /app/ui/server/package.json
+COPY --link --from=ui-build /app/ui/server/bin /app/ui/server/bin
+COPY --link --from=ui-build /app/ui/server/dist /app/ui/server/dist
+COPY --link --from=ui-build /app/ui/app/dist/spa /app/ui/app/dist/spa
+# The Claude Desktop extension, served to signed-in users at /api/mcp/extension.
+COPY --link --from=ui-build /app/ui/desktop-extension/dist/nucs.mcpb /app/ui/desktop-extension/dist/nucs.mcpb
 
 ENV BCN=/app/tooling/.venv/bin/bcn
 ENV NODE_ENV=production
