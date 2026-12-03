@@ -125,3 +125,58 @@ def test_edits_a_translated_assignment_doc(tree, capsys):
     assert code == 0, env["diagnostics"]
     assert env["results"][0]["written"] is True
     assert (tree / "KV7015" / "assignment-1.zh.md").is_file()
+
+
+ASSIGNMENT = "# Assignment\n\n## Brief\n\nWrite it.\n\n## Outcomes\n\nLO1\n\n## Assessment criteria\n\n- Clarity\n"
+
+
+def _assignments(tree):
+    mdir = tree / "KV7015"
+    (mdir / "assignment-2.md").write_text(ASSIGNMENT)
+    (mdir / "assignment-2.zh.md").write_text(ASSIGNMENT)
+    (mdir / "build").mkdir(exist_ok=True)
+    (mdir / "build" / "assignment-2.pdf").write_bytes(b"%PDF")
+    (mdir / "build" / "assignment-2-zh.pdf").write_bytes(b"%PDF")
+    return mdir
+
+
+def test_delete_moves_brief_and_translation_to_history(tree, capsys):
+    mdir = _assignments(tree)
+    code, env = bcn(capsys, "docedit", str(mdir), "--doc", "assignment-2.md", "--delete")
+    assert code == 0, env["diagnostics"]
+    assert env["results"][0]["deleted"] is True
+    assert sorted(env["results"][0]["removed"]) == sorted([
+        "KV7015/assignment-2.md", "KV7015/assignment-2.zh.md",
+        "KV7015/build/assignment-2.pdf", "KV7015/build/assignment-2-zh.pdf"])
+    assert not any((mdir / n).exists() for n in ("assignment-2.md", "assignment-2.zh.md",
+                                                  "build/assignment-2.pdf", "build/assignment-2-zh.pdf"))
+    kept = sorted(p.name for p in (mdir / ".history").iterdir())
+    assert len(kept) == 2 and kept[0].startswith("assignment-2.2") and kept[1].startswith("assignment-2.zh.")
+    assert "EDIT_DELETED" in [d["code"] for d in env["diagnostics"]]
+
+
+def test_delete_dry_run_removes_nothing(tree, capsys):
+    mdir = _assignments(tree)
+    code, env = bcn(capsys, "docedit", str(mdir), "--doc", "assignment-2.md", "--delete", "--dry-run")
+    assert code == 0, env["diagnostics"]
+    assert env["results"][0]["deleted"] is False
+    assert len(env["results"][0]["removed"]) == 4
+    assert (mdir / "assignment-2.md").is_file() and (mdir / "build" / "assignment-2.pdf").is_file()
+
+
+def test_delete_refuses_other_documents(tree, capsys):
+    mdir = _assignments(tree)
+    for doc in ("course-map.md", "U01/activity.md", "assignment-2.zh.md"):
+        code, env = bcn(capsys, "docedit", str(mdir), "--doc", doc, "--delete")
+        assert code != 0 and env["diagnostics"][-1]["code"] == "USAGE", doc
+    assert (mdir / "course-map.md").is_file() and (mdir / "assignment-2.zh.md").is_file()
+
+
+def test_delete_missing_brief_fails(tree, capsys):
+    code, env = bcn(capsys, "docedit", str(tree / "KV7015"), "--doc", "assignment-9.md", "--delete")
+    assert code != 0 and env["diagnostics"][-1]["code"] == "FS_MISSING"
+
+
+def test_save_still_needs_from(tree, capsys):
+    code, env = bcn(capsys, "docedit", str(tree / "KV7015"), "--doc", "course-map.md")
+    assert code != 0 and env["diagnostics"][-1]["code"] == "USAGE"

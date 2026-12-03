@@ -120,6 +120,7 @@ CODES: dict[str, tuple[str, str]] = {
     # --- edit ------------------------------------------------------------
     "EDIT_CONFLICT": ("error", "The file changed on disk while it was being edited; the edit was not saved."),
     "EDIT_SAVED": ("info", "Edited text was saved."),
+    "EDIT_DELETED": ("info", "An assignment brief was deleted; its text is kept in .history/."),
     # --- caption -----------------------------------------------------------
     "CAPTION_SAVED": ("info", "A subtitle cue's text was corrected."),
     "CAPTION_RANGE": ("error", "The requested cue index does not exist in this subtitle file."),

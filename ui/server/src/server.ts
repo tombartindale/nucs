@@ -382,6 +382,20 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
     return reply.code(202).send(job);
   });
 
+  // Delete an assignment brief (bcn docedit --delete): the English and its translation go to
+  // the module's .history/ and their PDFs are removed. bcn decides what may be deleted (only
+  // assignment-N.md); the job holds both files, since it removes the .zh.md as well.
+  f.post('/api/moddoc/delete', async (req: Req, reply) => {
+    if ((req as Who).via) throw new Forbidden('Assignment briefs are deleted in the app, not through Claude.');
+    const { module, relDoc, abs } = modDocPath(String(req.query.path ?? ''));
+    if (!/^assignment-\d+\.md$/.test(relDoc)) throw new BadRequest(`'${relDoc}' is not an assignment brief; only those can be deleted.`);
+    if (!existsSync(abs)) throw new BadRequest(`${module}/${relDoc} does not exist.`);
+    const en = `${module}/${relDoc}`;
+    const job = await app.jobs.submit('docedit', [en], { doc: relDoc, delete: true }, `delete ${relDoc} · ${module}`,
+      await jobBy(req), LOCAL, [en, en.replace(/\.md$/, '.zh.md')]);
+    return reply.code(202).send(job);
+  });
+
   f.get('/api/diagnostics', async (req: Req) => {
     const rel = app.targetRel(req.query.path ?? '.');
     return app.cachedQuery<BcnDiagnosticsEnvelope>(`diagnostics|${rel}`, 10_000, 'diagnostics', [app.targetPath(rel)]);
@@ -616,7 +630,7 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
     const data = await readJson(req);
     const command = String(data.command ?? '');
     const args: JobArgs = { ...((data.args && typeof data.args === 'object' ? data.args : {}) as JobArgs) };
-    for (const k of ['from', 'import', 'by', 'new']) delete args[k];  // server-supplied only
+    for (const k of ['from', 'import', 'by', 'new', 'delete']) delete args[k];  // server-supplied only
     const targets = (Array.isArray(data.targets) ? data.targets : []).map((t) => app.targetRel(String(t)));
     const operator = await app.operator();
     if (command === 'review' || command === 'ack' || command === 'mark' || (command === 'cues' && (args.set || args.unset))) {

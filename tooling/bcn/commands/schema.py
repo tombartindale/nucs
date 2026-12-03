@@ -120,7 +120,8 @@ RESULT_EXTRAS: dict[str, dict[str, Any]] = {
                     "res": {"type": ["string", "null"]}, "resolution": {"type": "array"}, "font_size": {"type": "integer"}}}}},
     "edit": {"slides": {"type": "integer"}, "words": {"type": "integer"}, "target_words": {"type": ["integer", "null"]},
              "written": {"type": "boolean"}, "sha256": {"type": ["string", "null"]}, "current_sha256": {"type": "string"}},
-    "docedit": {"written": {"type": "boolean"}, "sha256": {"type": ["string", "null"]}, "current_sha256": {"type": "string"}},
+    "docedit": {"written": {"type": "boolean"}, "sha256": {"type": ["string", "null"]}, "current_sha256": {"type": "string"},
+                "deleted": {"type": "boolean"}, "removed": {"type": "array", "items": {"type": "string"}}},
     "diagnostics": {}, "codes": {}, "schema": {}, "themecheck": {}, "bundle": {},
 }
 
