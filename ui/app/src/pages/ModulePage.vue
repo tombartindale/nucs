@@ -325,6 +325,31 @@ const briefs = computed(() => (m.value?.documents || [])
   .sort((a, b) => a.n - b.n));
 const nextBrief = computed(() => `${props.module}/assignment-${Math.max(0, ...briefs.value.map((b) => b.n)) + 1}.md`);
 
+// Deleting a brief (bcn docedit --delete) takes its translation and PDFs with it; the text
+// itself is kept in the module's .history/, so it can be recovered from the server.
+async function deleteBrief(b: { path: string; n: number; zh: unknown }) {
+  const name = b.path.split('/')[1];
+  const ok = await confirm({
+    title: `Delete assignment ${b.n}?`,
+    ok: 'Delete', danger: true,
+    lines: [
+      { text: `This removes ${name}${b.zh ? ` and its Mandarin translation, ${zhPath(name)}` : ''}, and their PDFs in ${props.module}/build/.`, strong: name },
+      `The text is kept in ${props.module}/.history/, but it no longer appears in the app, in translation batches or in exports.`,
+      'Other briefs keep their numbers.',
+    ],
+  });
+  if (!ok) return;
+  try {
+    const job = await api<JobSummary>(`/api/moddoc/delete?path=${encodeURIComponent(b.path)}`, { body: {} });
+    beacon.trackJob(job);
+    const done = await beacon.awaitJob(job.id);
+    if (done.state === 'done') beacon.toast(`Deleted assignment ${b.n}.`);
+    else beacon.toast(`Assignment ${b.n} could not be deleted; see Jobs.`, true);
+  } catch (e) {
+    beacon.toast((e as Error).message, true);
+  }
+}
+
 // Assignment briefs and unit activities (quiz or task) — everything bcn docpdf prints,
 // i.e. every document except course-map.md/assets.md/reading-list.md.
 const assessments = computed(() => (m.value?.documents || [])
@@ -527,6 +552,10 @@ async function sendReminder() {
               <q-item v-if="b.zh" clickable v-close-popup :to="`/edit-doc/${b.zh.path}`">
                 <q-item-section avatar><q-icon name="translate" /></q-item-section>
                 <q-item-section>Edit the Mandarin</q-item-section>
+              </q-item>
+              <q-item clickable v-close-popup @click="deleteBrief(b)">
+                <q-item-section avatar><q-icon name="delete" color="negative" /></q-item-section>
+                <q-item-section class="text-negative">Delete</q-item-section>
               </q-item>
             </template>
             <q-separator v-if="briefs.length" />
