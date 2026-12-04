@@ -62,6 +62,10 @@ CODES: dict[str, tuple[str, str]] = {
     # --- module documents ------------------------------------------------
     "DOC_MISSING": ("error", "A module document is missing."),
     "DOC_HEADING_MISSING": ("error", "A required heading is missing from a module document."),
+    "DOC_DETAILS_LABEL": ("warn", "An assignment brief's front matter has a key that is not on its cover."),
+    "DOC_DETAILS_MISSING": ("warn", "An assignment brief's front matter is missing some of its cover's details."),
+    "DOC_PLACEHOLDER": ("error", "An assignment brief still has a [bracketed] template placeholder."),
+    "DOC_AI_USE_OPTION": ("error", "An assignment brief's Acceptable AI use section does not pick exactly one option, or its table does not match it."),
     "DOC_ID_FORMAT": ("error", "A unit, topic or outcome id is malformed."),
     "DOC_OUTCOME_UNKNOWN": ("error", "A document references a learning outcome not in the course map."),
     "DOC_DUPLICATE_ID": ("error", "An id appears more than once."),
@@ -69,6 +73,9 @@ CODES: dict[str, tuple[str, str]] = {
     "DOC_TOPIC_NOT_IN_MAP": ("error", "A topic is not listed in the course map."),
     "READINGLIST_EMPTY": ("info", "No unit in the course map has a Reading paragraph."),
     "DOCPDF_NOTHING": ("info", "No assignment, activity or published reading list was found in scope."),
+    "DOCPDF_COVER_INCOMPLETE": ("warn", "An assignment brief's cover has empty cells, printed as Not set: its front matter is missing them."),
+    "DOCPDF_POLICY_UNTRANSLATED": ("warn", "A Mandarin assignment brief ends with the English policy text, because assignment-policy.zh.md does not exist."),
+    "DOCPDF_POLICY_ZH_OUTDATED": ("warn", "assignment-policy.zh.md is older than the English policy text it translates."),
     # --- render ----------------------------------------------------------
     "RENDER_DIAGRAM_TEXT_WIDE": ("warn", "A translated diagram label came out much wider than the English, so it may not fit its box."),
     "RENDER_FAILED": ("error", "Marp did not produce the expected output."),

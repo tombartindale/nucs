@@ -24,7 +24,7 @@ from ..quiz import parse_quiz
 from ..media import probe
 from ..state import STAGES, TopicState, all_topics, module_context
 from ..tree import EXTRA_DOC_RE, Target, Topic
-from .docpdf import activity_pdf_path, assignment_pdf_path, reading_list_pdf_path
+from .docpdf import activity_pdf_path, assignment_pdf_path, brief_inputs, reading_list_pdf_path
 from .qti import package_path
 from .project import status_of as project_status
 from .validate import module_documents
@@ -267,6 +267,7 @@ def _doc_pdf(root: Path, module: str, rel: str) -> dict[str, Any] | None:
     """For course-map.md, an assignment brief, a unit activity, or the published reading
     list: its printed PDF (bcn coursemap / bcn docpdf), if made."""
     src = root / module / rel
+    inputs = [src]
     name = rel.rsplit("/", 1)[-1]
     if rel == "course-map.md":
         out = root / module / "build" / "course-map.pdf"
@@ -274,13 +275,14 @@ def _doc_pdf(root: Path, module: str, rel: str) -> dict[str, Any] | None:
         out = reading_list_pdf_path(root, module)
     elif name.startswith("assignment-") and name.endswith(".md"):
         out = assignment_pdf_path(root, module, name)
+        inputs += brief_inputs(root, module, name)  # the cover and policy text docpdf adds
     elif name in ("activity.md", "activity.zh.md"):
         out = activity_pdf_path(root, module, rel.split("/")[0], "zh" if name.endswith(".zh.md") else "en")
     else:
         return None
     exists = out.is_file()
     return {"path": str(out.relative_to(root)), "exists": exists,
-            "stale": (not fsutil.is_fresh([out], [src])) if exists else None}
+            "stale": (not fsutil.is_fresh([out], inputs)) if exists else None}
 
 
 def _reading_list(root: Path, module: str) -> dict[str, Any] | None:

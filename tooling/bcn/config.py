@@ -77,7 +77,8 @@ DEFAULTS: dict[str, Any] = {
         # The sections of the Project's assignment-brief.md template (authoring/templates/),
         # written there as bold labels; a heading of the same name counts too.
         "assignment_headings": ["What you are asked to do", "What you submit", "How it is judged",
-                                "Outcomes addressed", "Before attempting this"],
+                                "Outcomes addressed", "Before attempting this",
+                                "Acceptable AI use", "Rationale", "Disclosure requirement"],
         # Required headings for the Mandarin translation of an activity/assignment. Empty by
         # default (heading check skipped for zh): there's no established convention yet for
         # translated heading text, so a programme that wants it enforced fills these in itself,

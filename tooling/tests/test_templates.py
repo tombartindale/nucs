@@ -62,3 +62,44 @@ def test_the_topic_template_names_images_the_way_intake_does():
 
     refs = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", (TEMPLATES / "topic.md").read_text())
     assert refs and all(re.fullmatch(r"assets/fig-[1-9]\d*\.[a-z]+", r) for r in refs), refs
+
+
+def test_the_assignment_brief_template_passes_the_assignment_checks():
+    from bcn.coursemap import validate_assignment
+
+    lines = (TEMPLATES / "assignment-brief.md").read_text(encoding="utf-8").splitlines()
+    assert validate_assignment(lines, "KV7015/assignment-1.md", "en") == []
+
+
+def test_acceptable_ai_use_must_pick_one_option_and_match_its_table():
+    from bcn.coursemap import validate_assignment
+
+    def check(body: str, lang: str = "en"):
+        return [(d.code, d.level) for d in validate_assignment(("# A\n\n" + body).splitlines(), "a.md", lang)]
+
+    table = "\n\n| Use | Permitted |\n| --- | --- |\n| Ideas | ✓ |\n\n**Rationale.** Because.\n"
+    assert check("**Acceptable AI use.** AI use permitted under the following conditions." + table) == []
+    assert check("**Acceptable AI use.** No AI use permitted.\n\n**Rationale.** Because.\n") == []
+    assert check("**Acceptable AI use.** AI use permitted under the following conditions.\n\n**Rationale.** x\n") == [("DOC_AI_USE_OPTION", "error")]
+    assert check("**Acceptable AI use.** No AI use permitted." + table) == [("DOC_AI_USE_OPTION", "warn")]
+    assert check("**Acceptable AI use.** Up to you.\n") == [("DOC_AI_USE_OPTION", "error")]
+    assert check("**Acceptable AI use.** No AI use permitted. Any AI use permitted.\n") == [("DOC_AI_USE_OPTION", "error")]
+    # The table of uses belongs to the section; the next label ends it.
+    assert check("**Acceptable AI use.** No AI use permitted.\n\n**How it is judged.**" + table) == []
+    # A translation words the options its own way; only placeholders are checked.
+    assert check("**Acceptable AI use.** 不允许。\n", lang="zh") == []
+
+
+def test_an_unfilled_placeholder_is_caught_but_links_are_not():
+    from bcn.coursemap import validate_assignment
+
+    lines = ["**Rationale.** [Explain why.]", "See the [AI principles](https://example.org) and note [^1]."]
+    diags = validate_assignment(lines, "a.md", "zh")
+    assert [(d.code, d.line) for d in diags] == [("DOC_PLACEHOLDER", 1)]
+
+
+def test_links_print_as_links_and_unfilled_ones_as_plain_text():
+    from bcn.commands.coursemap import _inline
+
+    assert _inline("See [the guide](https://example.org/a?b=1).") == "See <a href='https://example.org/a?b=1'>the guide</a>."
+    assert _inline("Found [here](TODO-URL).") == "Found here."

@@ -6,7 +6,7 @@ import argparse
 import re
 from pathlib import Path
 
-from .. import coursemap, crossmodule, fsutil
+from .. import cover, coursemap, crossmodule, fsutil
 from ..config import Config, load
 from ..envelope import Diagnostic, Envelope, TopicResult
 from ..progress import TopicProgress
@@ -83,6 +83,10 @@ def module_documents(target: Target, override_path: Path | None = None, override
                 lang = "zh" if name.endswith(".zh.md") else "en"
                 out.extend(coursemap.validate_doc(a, f"{m}/{name}", docs["assignment_headings"], cm.outcomes, text=a_text,
                                                    lang=lang, required_zh=docs["assignment_headings_zh"]))
+                a_lines = (a_text if a_text is not None else a.read_text(encoding="utf-8-sig")).replace("\r\n", "\n").splitlines()
+                out.extend(coursemap.validate_assignment(a_lines, f"{m}/{name}", lang))
+                if lang == "en":
+                    out.extend(cover.validate(a_lines, f"{m}/{name}"))
                 out.extend(refs(a, f"{m}/{name}", lang, a_text))
     return out
 

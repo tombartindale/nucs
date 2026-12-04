@@ -55,13 +55,21 @@ const qp = `path=${encodeURIComponent(props.path)}`;
 // and the required sections (config's [documents] assignment_headings defaults, as in
 // authoring/templates/assignment-brief.md), so it starts from a shape validate accepts.
 const newBrief = /^assignment-(\d+)\.md$/.exec(docName);
+// The cover's front-matter keys (bcn/cover.py), left empty until the run's dates are known.
+const COVER_KEYS = ['year', 'tutor', 'weighting', 'handout_date', 'handout_mechanism', 'deadline',
+  'submission_mechanism', 'format', 'return_date', 'return_mechanism'];
 function briefSkeleton(n: string): string {
-  return `---\nmodule: ${module}\nassignment: ${n}\nlang: en\n---\n\n# Assignment ${n} — Title\n\n`
+  return `---\nmodule: ${module}\nassignment: ${n}\nlang: en\n${COVER_KEYS.map((k) => `${k}: \n`).join('')}---\n\n# Assignment ${n} — Title\n\n`
     + '**What you are asked to do.** \n\n'
     + '**What you submit.** \n\n'
     + '**How it is judged.**\n\n| Criterion | Adequate | Strong |\n| --- | --- | --- |\n|  |  |  |\n\n'
     + '**Outcomes addressed.** \n\n'
-    + '**Before attempting this.** \n';
+    + '**Before attempting this.** \n\n'
+    + '**Acceptable AI use.** AI use permitted under the following conditions.\n\n'
+    + '| Preparing your work (not part of what you submit) | Permitted |\n| --- | --- |\n|  |  |\n\n'
+    + '| Work included in your submission | Permitted |\n| --- | --- |\n|  |  |\n\n'
+    + '**Rationale.** \n\n'
+    + '**Disclosure requirement.** \n';
 }
 
 async function check() {

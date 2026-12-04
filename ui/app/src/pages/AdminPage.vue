@@ -9,6 +9,7 @@
 import { ref } from 'vue';
 import PageHeader from '@/components/PageHeader.vue';
 import ProgrammeTomlEditor from '@/components/admin/ProgrammeTomlEditor.vue';
+import AssignmentPolicyEditor from '@/components/admin/AssignmentPolicyEditor.vue';
 import ComposeLayoutReference from '@/components/admin/ComposeLayoutReference.vue';
 import CustomTheme from '@/components/admin/CustomTheme.vue';
 import RunnersPanel from '@/components/admin/RunnersPanel.vue';
@@ -29,6 +30,7 @@ const themeVersion = ref(0);
     </q-tabs>
     <template v-if="tab === 'programme'">
       <ProgrammeTomlEditor />
+      <AssignmentPolicyEditor class="q-mt-md" />
       <ComposeLayoutReference class="q-mt-md" />
     </template>
     <RunnersPanel v-else-if="tab === 'runners'" />

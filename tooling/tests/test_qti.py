@@ -198,3 +198,124 @@ def test_quiz_html_marks_correct_option_and_shows_feedback(tree):
     assert "Very little ✔" in html
     assert "<div class='feedback'>Correct. A test score is a statement about situations like the test data.</div>" in html
     assert "class='correct'" in html
+
+
+def test_policy_for_picks_language_and_warns(tmp_path):
+    from bcn.commands.docpdf import POLICY_EN, POLICY_ZH, policy_for
+
+    assert policy_for(tmp_path, "en") == (None, None)
+    (tmp_path / POLICY_EN).write_text("## Policies\n\nLate work loses marks.\n", encoding="utf-8")
+    assert policy_for(tmp_path, "en") == (tmp_path / POLICY_EN, None)
+
+    path, warn = policy_for(tmp_path, "zh")
+    assert path == tmp_path / POLICY_EN and warn.code == "DOCPDF_POLICY_UNTRANSLATED"
+
+    (tmp_path / POLICY_ZH).write_text("## 政策\n", encoding="utf-8")
+    assert policy_for(tmp_path, "zh") == (tmp_path / POLICY_ZH, None)
+
+    age(tmp_path / POLICY_ZH, 60)
+    path, warn = policy_for(tmp_path, "zh")
+    assert path == tmp_path / POLICY_ZH and warn.code == "DOCPDF_POLICY_ZH_OUTDATED"
+
+
+def test_policy_body_drops_front_matter():
+    from bcn.commands.docpdf import _body
+
+    assert _body(["---", "lang: en", "---", "## Policies"]) == ["## Policies"]
+    assert _body(["## Policies"]) == ["## Policies"]
+
+
+def test_docpdf_closes_briefs_with_policy_and_reprints_on_change(tree, capsys, monkeypatch):
+    from bcn.commands import docpdf
+    from bcn.commands.status import _doc_pdf
+
+    printed: dict[str, str] = {}
+
+    def fake_print(page_html, out, work_dir, tl, label):
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"%PDF")
+        printed[out.name] = page_html
+
+    monkeypatch.setattr(docpdf.tools, "require", lambda cfg, *names: None)
+    monkeypatch.setattr(docpdf, "_print", fake_print)
+    mod = tree / "KV7015"
+    (mod / "assignment-1.md").write_text("# Assignment 1\n\nDo the thing.\n", encoding="utf-8")
+    (mod / "assignment-1.zh.md").write_text("# 作业 1\n\n做这件事。\n", encoding="utf-8")
+    (tree / docpdf.POLICY_EN).write_text("---\nlang: en\n---\n## Late work\n\nLate work loses marks.\n", encoding="utf-8")
+
+    code, env = bcn(capsys, "docpdf", str(mod))
+    assert "Late work loses marks." in printed["assignment-1.pdf"] and "lang: en" not in printed["assignment-1.pdf"]
+    assert "Late work loses marks." in printed["assignment-1-zh.pdf"]  # falls back to the English
+    assert "Late work" not in printed["U01-activity.pdf"]
+    codes = [d["code"] for d in env["diagnostics"]]
+    assert codes.count("DOCPDF_POLICY_UNTRANSLATED") == 1
+
+    for f in (mod / "build").glob("*.pdf"):
+        age(f, -60)  # PDFs newer than every source: fresh
+    assert _doc_pdf(tree, "KV7015", "assignment-1.md")["stale"] is False
+    (tree / docpdf.POLICY_ZH).write_text("## 迟交\n\n迟交扣分。\n", encoding="utf-8")
+    age(tree / docpdf.POLICY_ZH, -120)
+    assert _doc_pdf(tree, "KV7015", "assignment-1.md")["stale"] is True
+
+    printed.clear()
+    code, env = bcn(capsys, "docpdf", str(mod))
+    assert "迟交扣分。" in printed["assignment-1-zh.pdf"] and "U01-activity.pdf" not in printed
+
+
+
+def test_cover_fields_come_from_front_matter_and_unknown_keys_warn():
+    from bcn import cover
+
+    lines = ["---", "module: KV7015", "year: 2026-27 / Semester 1", "deadline: '16:00 GMT on 4 December 2026'", "tutour: x", "---", "# A"]
+    diags = cover.validate(lines, "a.md")
+    assert [(d.code, d.level) for d in diags] == [("DOC_DETAILS_LABEL", "warn"), ("DOC_DETAILS_MISSING", "warn")]
+    assert "year" not in diags[1].message and "tutor" in diags[1].message
+    assert cover.front_matter(lines)["deadline"][0] == "16:00 GMT on 4 December 2026"
+
+
+def test_brief_pdf_opens_with_cover_and_outcomes(tree, capsys, monkeypatch):
+    from bcn.commands import docpdf
+    from bcn.commands.status import _doc_pdf
+
+    printed: dict[str, str] = {}
+
+    def fake_print(page_html, out, work_dir, tl, label):
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"%PDF")
+        printed[out.name] = page_html
+
+    monkeypatch.setattr(docpdf.tools, "require", lambda cfg, *names: None)
+    monkeypatch.setattr(docpdf, "_print", fake_print)
+    mod = tree / "KV7015"
+    (mod / "assignment-1.md").write_text("---\nmodule: KV7015\n---\n\n# Assignment 1 — A proposal\n\n**What you are asked to do.** Propose.\n\n"
+                                         "**Outcomes addressed.** LO2.\n", encoding="utf-8")
+    code, env = bcn(capsys, "docpdf", str(mod))
+    page = printed["assignment-1.pdf"]
+    assert "module: KV7015" not in page  # front matter never prints
+    assert page.index("A proposal</h1>") < page.index("Module Code:") < page.index("What you are asked to do")
+    assert "<td>Test module</td>" in page and "<td>Assignment 1 — A proposal</td>" in page and "<em>Not set</em>" in page
+    assert "<strong>LO2</strong> Do the second thing." in page and "Do the first thing" not in page
+    assert "DOCPDF_COVER_INCOMPLETE" in [d["code"] for d in env["diagnostics"]]
+
+    # The Mandarin brief's cover comes from the English front matter.
+    (mod / "assignment-1.zh.md").write_text("# 作业 1\n\n内容。\n", encoding="utf-8")
+    text = (mod / "assignment-1.md").read_text(encoding="utf-8").replace("module: KV7015", "module: KV7015\nyear: 2026-27 / Semester 1")
+    (mod / "assignment-1.md").write_text(text, encoding="utf-8")
+    printed.clear()
+    bcn(capsys, "docpdf", str(mod))
+    assert "<td>2026-27 / Semester 1</td>" in printed["assignment-1.pdf"]
+    assert "<td>2026-27 / Semester 1</td>" in printed["assignment-1-zh.pdf"] and "Do the second thing." in printed["assignment-1-zh.pdf"]
+
+    # A change to the English front matter makes the Mandarin PDF stale too.
+    for f in (mod / "build").glob("*.pdf"):
+        age(f, -60)
+    assert _doc_pdf(tree, "KV7015", "assignment-1.zh.md")["stale"] is False
+    age(mod / "assignment-1.md", -120)
+    assert _doc_pdf(tree, "KV7015", "assignment-1.zh.md")["stale"] is True
+
+
+def test_validate_warns_about_empty_cover_fields(tree, capsys):
+    mod = tree / "KV7015"
+    (mod / "assignment-1.md").write_text("# Assignment 1\n\n**Outcomes addressed.** LO1.\n", encoding="utf-8")
+    code, env = bcn(capsys, "validate", str(mod))
+    assert any(d["code"] == "DOC_DETAILS_MISSING" and d["level"] == "warn" for d in env["diagnostics"])

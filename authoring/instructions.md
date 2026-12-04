@@ -246,6 +246,20 @@ Each brief contains:
   an adequate one. Use their answer from stage one about what good looks like.
 - Which learning outcomes it addresses.
 - Which units a student needs to have completed before attempting it.
+- Acceptable AI use: exactly one of "No AI use permitted", "Any AI use permitted
+  (except the prohibited uses in the AI principles)", or "AI use permitted under
+  the following conditions". Only for the last, keep the template's two tables and
+  tick each permitted use with ✓; ask the module leader which uses to permit
+  rather than guessing, and add rows for any other use they name.
+- Rationale: why those uses are permitted and others are not, tied to the
+  outcomes the assignment assesses.
+- Disclosure requirement: how students declare their AI use, and what evidence
+  of it, if any, they keep. Ask the module leader.
+
+Leave nothing in [square brackets]: NUCS refuses a brief with an unfilled
+placeholder. Leave the template's front-matter dates and details (year, tutor,
+deadline and so on) empty: staff fill them in for each run. The general AI policy (declaring AI use, asking the tutor when
+unsure) is added to every brief automatically; don't repeat it.
 
 Refer to units, never to weeks, dates or deadlines. Those change every
 presentation and cannot appear in translated material.
