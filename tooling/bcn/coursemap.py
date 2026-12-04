@@ -336,6 +336,58 @@ def validate_doc(path: Path, rel: str, required: list[str], outcomes: dict[str, 
     return diags
 
 
+# A template's fill-in-the-blank: [like this], but not a markdown link [text](url) or footnote [^1].
+PLACEHOLDER_RE = re.compile(r"\[(?!\^)[^\]\n]+\](?!\()")
+AI_OPTIONS = {"none": "no ai use permitted", "any": "any ai use permitted", "conditions": "under the following conditions"}
+
+
+def _section(lines: list[str], label: str) -> tuple[int, list[str]] | None:
+    """The line a bold label or heading named label starts on, and its lines up to the next one."""
+    start = None
+    for i, line in enumerate(lines):
+        m = LABEL_RE.match(line) or HEADING_RE.match(line)
+        name = (m.group(1) if LABEL_RE.match(line) else m.group(2)) if m else None
+        if start is None:
+            if name and name.strip().rstrip(".:").lower() == label.lower():
+                start = i
+        elif name:
+            return start, lines[start:i]
+    return (start, lines[start:]) if start is not None else None
+
+
+def validate_assignment(lines: list[str], rel: str, lang: str) -> list[Diagnostic]:
+    """An assignment brief's own checks, beyond its headings: no template placeholder left
+    unfilled, and (English only: a translation words the options its own way) an Acceptable
+    AI use section that picks exactly one option, with its table of uses only under
+    "AI use permitted under the following conditions"."""
+    diags: list[Diagnostic] = []
+    for i, line in enumerate(lines):
+        for ph in PLACEHOLDER_RE.findall(line):
+            diags.append(Diagnostic("DOC_PLACEHOLDER", f"{rel} still has the template placeholder {ph}.", file=rel, line=i + 1,
+                                    hint="Replace it with this assignment's own text, or delete it."))
+    if lang == "zh":
+        return diags
+    sec = _section(lines, "Acceptable AI use")
+    if sec is None:
+        return diags  # DOC_HEADING_MISSING already says so, if the programme requires it
+    start, body = sec
+    text = " ".join(body).lower()
+    chosen = [k for k, phrase in AI_OPTIONS.items() if phrase in text]
+    if len(chosen) != 1:
+        diags.append(Diagnostic("DOC_AI_USE_OPTION", f"{rel}'s Acceptable AI use section should give exactly one of: No AI use permitted, "
+                                f"Any AI use permitted, or AI use permitted under the following conditions"
+                                f"{' (it has none)' if not chosen else ' (it has ' + str(len(chosen)) + ')'}.", file=rel, line=start + 1))
+    else:
+        has_table = any(line.strip().startswith("|") for line in body)
+        if chosen[0] == "conditions" and not has_table:
+            diags.append(Diagnostic("DOC_AI_USE_OPTION", f"{rel} permits AI use under conditions but has no table of the permitted uses.",
+                                    file=rel, line=start + 1))
+        elif chosen[0] != "conditions" and has_table:
+            diags.append(Diagnostic("DOC_AI_USE_OPTION", f"{rel} has a table of permitted AI uses, which only applies under conditions; delete it.",
+                                    file=rel, line=start + 1, level="warn"))
+    return diags
+
+
 def validate_activity(path: Path, rel: str, required: list[str], outcomes: dict[str, str], module: str, unit: str,
                       types: list[str], text: str | None = None, lang: str = "en",
                       required_zh: list[str] | None = None) -> list[Diagnostic]:

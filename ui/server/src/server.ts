@@ -1044,6 +1044,43 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
     return { text, sha256: sha256(text) };
   });
 
+  // The standard policy text bcn docpdf adds to the end of every assignment brief, in English
+  // and (translated by hand) Mandarin. A missing file reads as empty. Saving it empty keeps an
+  // empty file rather than deleting it, so its mtime still tells docpdf to reprint the briefs.
+  // The same sha256 guard as programme.toml.
+  const policyFile = (lang: unknown) => {
+    if (lang !== 'en' && lang !== 'zh') throw new BadRequest('lang must be en or zh.');
+    return join(app.root, lang === 'zh' ? 'assignment-policy.zh.md' : 'assignment-policy.md');
+  };
+  const readPolicy = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : '');
+
+  f.get('/api/admin/assignment-policy', async (req: Req) => {
+    requireAdmin(req);
+    const out: Record<string, { text: string; sha256: string; mtime: number | null }> = {};
+    for (const lang of ['en', 'zh']) {
+      const path = policyFile(lang);
+      const text = readPolicy(path);
+      out[lang] = { text, sha256: sha256(text), mtime: existsSync(path) ? statSync(path).mtimeMs : null };
+    }
+    return out;
+  });
+
+  f.put('/api/admin/assignment-policy', async (req: Req) => {
+    requireAdmin(req);
+    const data = await readJson(req);
+    const path = policyFile(data.lang);
+    const text = data.text;
+    if (typeof text !== 'string') throw new BadRequest('Send the policy as text.');
+    if (text.length > 256 * 1024) throw new BadRequest('The policy text is too large.');
+    if (sha256(readPolicy(path)) !== data.sha256) {
+      throw new BadRequest('The policy text has changed since you opened it. Reload it and make your edit again.');
+    }
+    const tmp = join(app.root, `.assignment-policy.${stamp()}.partial`);
+    writeFileSync(tmp, text, 'utf8');
+    renameSync(tmp, path);
+    return { ok: true };
+  });
+
   f.get('/api/admin/backups/download', async (req: Req, reply) => {
     requireAdmin(req);
     const key = String(req.query.key || '');

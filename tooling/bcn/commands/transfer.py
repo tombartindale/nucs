@@ -59,6 +59,8 @@ HELP = "export or import a whole module/unit as a single zip, no live shared fol
 # "XX0000-..."), or with a real nested module subfolder (always exactly 6 characters).
 FULL_PROGRAMME_TOML = "programme.toml"
 FULL_THEME_PREFIX = "themes/custom/"
+# The assignment briefs' standard policy text (bcn docpdf), kept at the programme root.
+FULL_ROOT_DOCS = ("assignment-policy.md", "assignment-policy.zh.md")
 # --full's pipeline state: human decisions (review, translation), sync's baseline, and the
 # step results / manifests that say what has already been built. Stored under state/ so the
 # zip path is always "state/<module>/..." and import can accept exactly these paths, nothing else.
@@ -125,13 +127,16 @@ def prepare(args: argparse.Namespace) -> None:
 
 
 def _state_entries(target: Target) -> list:
-    """The backup's pipeline state: programme.toml, sync state, each topic's step results and
+    """The backup's pipeline state: programme.toml, the assignment policy text, sync state, each topic's step results and
     review/translation records, and the custom theme, under state/ (FULL_STATE_PREFIX)."""
     E = handover.Entry
     out = []
     toml = target.root / FULL_PROGRAMME_TOML
     if toml.is_file():
         out.append(E(toml, None, FULL_PROGRAMME_TOML, None))
+    for name in FULL_ROOT_DOCS:
+        if (target.root / name).is_file():
+            out.append(E(target.root / name, None, name, None))
     sync_state = target.root / FULL_STATE_ROOT
     if sync_state.is_file():
         out.append(E(sync_state, None, FULL_STATE_PREFIX + FULL_STATE_ROOT, None))
@@ -439,7 +444,7 @@ def _import(env: Envelope, target: Target, source: str, dry_run: bool, full: boo
                             env.results.append(r)
                         tp.update(100, "placed")
                         continue
-                    if rel == FULL_PROGRAMME_TOML or rel.startswith(FULL_THEME_PREFIX):
+                    if rel == FULL_PROGRAMME_TOML or rel in FULL_ROOT_DOCS or rel.startswith(FULL_THEME_PREFIX):
                         if not full:
                             r = TopicResult(rel, rel)
                             r.ok = False
@@ -594,7 +599,7 @@ def _placeable(source: str) -> list[tuple[str, str]]:
         raise Fail("FS_MISSING", f"{source} does not exist.")
     out: list[tuple[str, str]] = []
     for rel in _source_names(src):
-        if rel == "manifest.json" or rel.startswith(FULL_STATE_PREFIX) or rel == FULL_PROGRAMME_TOML or rel.startswith(FULL_THEME_PREFIX):
+        if rel == "manifest.json" or rel.startswith(FULL_STATE_PREFIX) or rel == FULL_PROGRAMME_TOML or rel in FULL_ROOT_DOCS or rel.startswith(FULL_THEME_PREFIX):
             continue
         module, inner = _module_of(rel)
         local_rel = remote_to_local(module, inner) if module else None

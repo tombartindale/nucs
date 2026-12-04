@@ -59,6 +59,10 @@ def _inline(text: str) -> str:
     s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
     s = re.sub(r"(?<![*\w])\*(?!\s)(.+?)(?<!\s)\*(?![*\w])", r"<em>\1</em>", s)
     s = re.sub(r"(?<![_\w])_(?!\s)(.+?)(?<!\s)_(?![_\w])", r"<em>\1</em>", s)
+    # [text](url): a live link for http(s)/mailto, just the text for anything else (such as a
+    # placeholder address not filled in yet), so the raw markdown never reaches the page.
+    s = re.sub(r"\[([^\]]+)\]\(((?:https?://|mailto:)[^)\s]+)\)", r"<a href='\2'>\1</a>", s)
+    s = re.sub(r"\[([^\]]+)\]\([^)\s]*\)", r"\1", s)
     return s
 
 
