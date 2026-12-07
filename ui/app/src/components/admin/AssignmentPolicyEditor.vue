@@ -50,6 +50,17 @@ async function save() {
   saving.value = false;
 }
 
+// The saved English, as assignment-policy.md, to send to the translator; the Mandarin they
+// return is pasted into the Mandarin tab.
+function downloadEnglish() {
+  const url = URL.createObjectURL(new Blob([policy.value?.en.text ?? ''], { type: 'text/markdown;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'assignment-policy.md';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 onMounted(load);
 </script>
 
@@ -58,6 +69,10 @@ onMounted(load);
     <q-card-section class="row items-center">
       <div class="text-subtitle1 text-weight-medium">Assignment policy text</div>
       <q-space />
+      <q-btn flat dense no-caps icon="download" label="Download English for translation"
+        :disable="!policy?.en.text.trim()" @click="downloadEnglish">
+        <q-tooltip>The saved English as assignment-policy.md. Paste the translation you get back into the Mandarin tab.</q-tooltip>
+      </q-btn>
       <q-btn flat dense no-caps icon="refresh" label="Reload" :disable="saving" @click="load" />
     </q-card-section>
     <q-card-section class="text-caption text-grey-7 q-pt-none">

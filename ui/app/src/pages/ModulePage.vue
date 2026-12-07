@@ -5,6 +5,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router';
 import type { JobSummary, LangState, ModulePlanResponse, StepState, TopicMark, TopicStatus } from '@beacon/shared';
+import AssessmentsDialog from '@/components/AssessmentsDialog.vue';
 import ClaudeProjectDialog from '@/components/ClaudeProjectDialog.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import StagePips from '@/components/StagePips.vue';
@@ -314,57 +315,9 @@ const extrasTranslated = computed(() => extras.value.filter((x) => x.translated)
 const zhPath = (path: string) => path.replace(/\.md$/, '.zh.md');
 const fileName = (path: string) => path.split('/').slice(1).join('-');
 
-// Assignment briefs (assignment-N.md), English, in number order, each with its translation if
-// there is one; and the next free number, for adding one (the editor opens it pre-filled with
-// the required sections, and saving creates the file).
-const ASSIGNMENT_RE = /\/assignment-(\d+)\.md$/;
-const briefs = computed(() => (m.value?.documents || [])
-  .filter((d) => ASSIGNMENT_RE.test(d.path) && d.exists)
-  .map((d) => ({ ...d, n: Number(ASSIGNMENT_RE.exec(d.path)![1]),
-    zh: (m.value?.documents || []).find((z) => z.path === zhPath(d.path) && z.exists) ?? null }))
-  .sort((a, b) => a.n - b.n));
-const nextBrief = computed(() => `${props.module}/assignment-${Math.max(0, ...briefs.value.map((b) => b.n)) + 1}.md`);
 
-// Deleting a brief (bcn docedit --delete) takes its translation and PDFs with it; the text
-// itself is kept in the module's .history/, so it can be recovered from the server.
-async function deleteBrief(b: { path: string; n: number; zh: unknown }) {
-  const name = b.path.split('/')[1];
-  const ok = await confirm({
-    title: `Delete assignment ${b.n}?`,
-    ok: 'Delete', danger: true,
-    lines: [
-      { text: `This removes ${name}${b.zh ? ` and its Mandarin translation, ${zhPath(name)}` : ''}, and their PDFs in ${props.module}/build/.`, strong: name },
-      `The text is kept in ${props.module}/.history/, but it no longer appears in the app, in translation batches or in exports.`,
-      'Other briefs keep their numbers.',
-    ],
-  });
-  if (!ok) return;
-  try {
-    const job = await api<JobSummary>(`/api/moddoc/delete?path=${encodeURIComponent(b.path)}`, { body: {} });
-    beacon.trackJob(job);
-    const done = await beacon.awaitJob(job.id);
-    if (done.state === 'done') beacon.toast(`Deleted assignment ${b.n}.`);
-    else beacon.toast(`Assignment ${b.n} could not be deleted; see Jobs.`, true);
-  } catch (e) {
-    beacon.toast((e as Error).message, true);
-  }
-}
-
-// Assignment briefs and unit activities (quiz or task) — everything bcn docpdf prints,
-// i.e. every document except course-map.md/assets.md/reading-list.md.
-const assessments = computed(() => (m.value?.documents || [])
-  .filter((d) => /\/(assignment-\d+|activity)(?:\.zh)?\.md$/.test(d.path)));
-async function exportAssessmentPdfs() {
-  const n = assessments.value.length;
-  const ok = await confirm({
-    title: `Make PDFs for ${plural(n, 'assessment document')}?`,
-    lines: [
-      { text: `This runs bcn docpdf ${props.module}, writing one PDF per assignment brief and unit activity (and the published reading list) to ${props.module}/build/.`, strong: `bcn docpdf ${props.module}` },
-      'Documents whose PDF is already current are skipped.',
-    ],
-  });
-  if (ok) await beacon.runJob('docpdf', [props.module], {});
-}
+const briefCount = computed(() => (m.value?.documents || []).filter((d) => /\/assignment-\d+\.md$/.test(d.path) && d.exists).length);
+const assessmentsOpen = ref(route.query.assessments === '1');
 
 // The module map, the main module-wide document; assets.md is listed by status but unused.
 // reading-list.md is handled with the reading list's two steps (see exportReadingList).
@@ -521,53 +474,14 @@ async function sendReminder() {
         <q-btn v-if="quizzes.length" outline dense no-caps icon="quiz" label="Export quizzes to LMS" @click="exportQuizzes">
           <q-tooltip max-width="320px">{{ STEP_HELP.qti }}</q-tooltip>
         </q-btn>
-        <q-btn v-if="assessments.length" outline dense no-caps icon="picture_as_pdf" label="Export assessment PDFs" @click="exportAssessmentPdfs">
-          <q-tooltip max-width="320px">{{ STEP_HELP.docpdf }}</q-tooltip>
-        </q-btn>
         <q-btn outline dense no-caps icon="smart_toy" label="Claude Project" @click="projectOpen = true">
           <q-badge v-if="m.claude_project?.stale" color="warning" floating>!</q-badge>
           <q-tooltip>The instructions and templates for the module leader's Claude Project{{ m.claude_project?.stale ? ' (out of date)' : '' }}</q-tooltip>
         </q-btn>
-        <q-btn-dropdown outline dense no-caps icon="assignment"
-          :label="briefs.length ? `Assignment briefs · ${briefs.length}` : 'Assignment briefs'">
-          <q-list dense style="min-width: 300px">
-            <template v-for="b in briefs" :key="b.path">
-              <q-item-label header class="row items-center no-wrap q-gutter-x-sm">
-                <span>Assignment {{ b.n }}</span>
-                <q-badge v-if="b.errors" color="negative">{{ plural(b.errors, 'error') }}</q-badge>
-                <q-badge v-else-if="b.warnings" color="warning">{{ plural(b.warnings, 'warning') }}</q-badge>
-              </q-item-label>
-              <q-item clickable v-close-popup :to="`/edit-doc/${b.path}`">
-                <q-item-section avatar><q-icon name="edit" /></q-item-section>
-                <q-item-section>Edit</q-item-section>
-              </q-item>
-              <q-item clickable v-close-popup :to="`/doc/${b.path}`">
-                <q-item-section avatar><q-icon name="visibility" /></q-item-section>
-                <q-item-section>View</q-item-section>
-              </q-item>
-              <q-item clickable v-close-popup :href="fileUrl(b.path, null, `download=${module}-assignment-${b.n}.md`)">
-                <q-item-section avatar><q-icon name="download" color="primary" /></q-item-section>
-                <q-item-section>Download</q-item-section>
-              </q-item>
-              <q-item v-if="b.zh" clickable v-close-popup :to="`/edit-doc/${b.zh.path}`">
-                <q-item-section avatar><q-icon name="translate" /></q-item-section>
-                <q-item-section>Edit the Mandarin</q-item-section>
-              </q-item>
-              <q-item clickable v-close-popup @click="deleteBrief(b)">
-                <q-item-section avatar><q-icon name="delete" color="negative" /></q-item-section>
-                <q-item-section class="text-negative">Delete</q-item-section>
-              </q-item>
-            </template>
-            <q-separator v-if="briefs.length" />
-            <q-item clickable v-close-popup :to="`/edit-doc/${nextBrief}`">
-              <q-item-section avatar><q-icon name="add" color="primary" /></q-item-section>
-              <q-item-section>
-                <q-item-label>Add assignment brief</q-item-label>
-                <q-item-label caption>Opens {{ nextBrief.split('/')[1] }} with its required sections, ready to fill in</q-item-label>
-              </q-item-section>
-            </q-item>
-          </q-list>
-        </q-btn-dropdown>
+        <q-btn outline dense no-caps icon="assignment" :label="briefCount ? `Assessments · ${briefCount}` : 'Assessments'"
+          @click="assessmentsOpen = true">
+          <q-tooltip>Edit the assignment briefs, make their PDFs and download them</q-tooltip>
+        </q-btn>
         <q-btn-dropdown v-if="extras.length" outline dense no-caps icon="description"
           :label="`Additional documents · ${extrasTranslated} of ${extras.length} translated`">
           <q-list dense style="min-width: 320px">
@@ -679,6 +593,7 @@ async function sendReminder() {
         </template>
       </PageHeader>
       <ClaudeProjectDialog v-model="projectOpen" :module="module" />
+      <AssessmentsDialog v-model="assessmentsOpen" :module="module" />
 
       <q-expansion-item v-if="plan" icon="event" label="Delivery planning" class="q-mb-md planning-card"
         :header-class="plan.plan.onTrack === false ? 'text-negative' : undefined">
