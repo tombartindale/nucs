@@ -17,7 +17,7 @@ import extractZip from 'extract-zip';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import type {
   AnyEnvelope, BcnDiagnosticsEnvelope, BcnDoceditEnvelope, BcnEditEnvelope, BcnReviewEnvelope, BcnStatusEnvelope, BcnSyncEnvelope, BcnThemecheckEnvelope,
-  BootResponse, JobArgs, ModuleNotesRequest, QaCommentRequest, QaItemResponse, QaListResponse, QaResolveRequest, QaStatusRequest, ModulePlanRemindResponse, ModulePlanRequest, ModulePlanResponse, PlansSummaryResponse, ShowEnvelope, UnitPlanRequest,
+  BootResponse, JobArgs, ModuleNotesRequest, QaCommentRequest, QaItemResponse, QaListResponse, QaMemoryRequest, QaMemoryResponse, QaResolveRequest, QaStatusRequest, ModulePlanRemindResponse, ModulePlanRequest, ModulePlanResponse, PlansSummaryResponse, ShowEnvelope, UnitPlanRequest,
 } from '@beacon/shared';
 import type { App } from './app.js';
 import { SESSION_COOKIE } from './auth.js';
@@ -29,7 +29,7 @@ import { INTERNAL_AS_HEADER, INTERNAL_HEADER, registerMcpRoutes } from './mcp.js
 import { mimeType, withCharset } from './mime.js';
 import { MediaStore } from './media-store.js';
 import { computeModulePlan, moduleTopicsFor } from './planning.js';
-import { buildQaItems, QA_COMMENT_MAX, QA_ITEM, QA_KINDS, QA_STATUSES, toQaComment } from './qa.js';
+import { buildQaItems, type QaFiles, QA_COMMENT_MAX, QA_ITEM, QA_KINDS, QA_ORIGINAL_MAX, QA_STATUSES, toQaComment, toQaMemory } from './qa.js';
 import { registerRunnerRoutes, RUNNER_PATH } from './runner-api.js';
 import { now, pyJson, sha256, stamp } from './util.js';
 
@@ -472,13 +472,15 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
   // comments). Comments are signed with the session's email, not the shared operator name,
   // since a QA trail is only useful if it says who said what.
   const whoAmI = async (req: Req) => (req as FastifyRequest & { email?: string }).email || (await app.operator()) || 'ui';
-  const docMtime = (rel: string) => {
-    try { return statSync(app.safePath(rel)).mtime.toISOString(); } catch { return null; }
+  const qaFiles: QaFiles = {
+    mtime: (rel) => { try { return statSync(app.safePath(rel)).mtime.toISOString(); } catch { return null; } },
+    exists: (rel) => { try { return statSync(app.safePath(rel)).isFile(); } catch { return false; } },
+    json: (rel) => { try { return JSON.parse(readFileSync(app.safePath(rel), 'utf8')); } catch { return null; } },
   };
   async function qaItems() {
     const env = await app.status.get();
     if (!env) throw new BcnError(app.status.error || 'Programme status is not available yet.');
-    return buildQaItems(env, await app.db.qaReviews(), docMtime);
+    return buildQaItems(env, await app.db.qaReviews(), qaFiles);
   }
   async function qaItem(item: string) {
     if (!QA_ITEM.test(item)) throw new BadRequest(`'${item}' is not a QA item.`);
@@ -488,7 +490,16 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
   }
   async function qaDetail(req: Req, item: string): Promise<QaItemResponse> {
     const me = (req as FastifyRequest & { email?: string }).email || (await app.operator()) || null;
-    return { item: await qaItem(item), comments: (await app.db.qaComments(item)).map((c) => toQaComment(c, me)) };
+    return { item: await qaItem(item), comments: (await app.db.qaComments(item)).map((c) => toQaComment(c, me)),
+      memory: (await app.db.qaMemory()).map(toQaMemory) };
+  }
+  /** An optional piece of selected wording: trimmed, bounded, null when absent or blank. */
+  function wording(v: unknown, field: string): string | null {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== 'string') throw new BadRequest(`${field} must be text.`);
+    const t = v.trim();
+    if (t.length > QA_ORIGINAL_MAX) throw new BadRequest(`${field} is limited to ${QA_ORIGINAL_MAX} characters.`);
+    return t || null;
   }
   const qaChanged = (item: string) => app.bus.publish({ type: 'qa', item });
 
@@ -515,8 +526,10 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
     if (anchorT !== null && (typeof anchorT !== 'number' || !Number.isFinite(anchorT) || anchorT < 0)) throw new BadRequest('anchorT must be a number of seconds.');
     const anchorLine = data.anchorLine ?? null;
     if (anchorLine !== null && (!Number.isInteger(anchorLine) || anchorLine < 1)) throw new BadRequest('anchorLine must be a line number.');
+    const original = wording(data.original, 'original');
+    if (original && kind !== 'suggestion') throw new BadRequest('Only a suggestion replaces selected wording.');
     const item = await qaItem(req.params.item);
-    await app.db.addQaComment({ item: item.item, body, kind, anchor_t: anchorT, anchor_line: anchorLine, by: await whoAmI(req), via: (req as Who).via ?? null });
+    await app.db.addQaComment({ item: item.item, body, kind, anchor_t: anchorT, anchor_line: anchorLine, by: await whoAmI(req), via: (req as Who).via ?? null, original });
     qaChanged(item.item);
     return qaDetail(req, item.item);
   });
@@ -538,6 +551,35 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
     await app.db.deleteQaComment(row.id);
     qaChanged(row.item);
     return qaDetail(req, row.item);
+  });
+
+  // Agreed changes, shared across the course: one reviewer remembering a change makes it show
+  // up on every QA screen where that wording appears. Suggestions only; files are never edited.
+  const memoryList = async (): Promise<QaMemoryResponse> => ({ memory: (await app.db.qaMemory()).map(toQaMemory) });
+  f.get('/api/qa/memory', memoryList);
+  f.post('/api/qa/memory', async (req: Req) => {
+    const data = await readJson(req) as unknown as QaMemoryRequest;
+    const original = wording(data.original, 'original');
+    const replacement = wording(data.replacement, 'replacement');
+    if (!original || !replacement) throw new BadRequest('A remembered change needs both the original and the new wording.');
+    if (original === replacement) throw new BadRequest('The new wording is the same as the original.');
+    const context = data.context == null ? null : String(data.context).trim().slice(0, QA_ORIGINAL_MAX) || null;
+    const item = data.item == null ? null : String(data.item);
+    if (item !== null && !QA_ITEM.test(item)) throw new BadRequest(`'${item}' is not a QA item.`);
+    const commentId = data.commentId ?? null;
+    if (commentId !== null && !Number.isInteger(commentId)) throw new BadRequest('commentId must be a comment id.');
+    // The same change remembered twice (say from two comments) is one agreed change.
+    if ((await app.db.qaMemory()).some((m) => m.original === original && m.replacement === replacement)) return memoryList();
+    await app.db.addQaMemory({ original, replacement, context, item, comment_id: commentId, by: await whoAmI(req) });
+    qaChanged('*');
+    return memoryList();
+  });
+  f.delete('/api/qa/memory/:id(^\\d+$)', async (req: Req, reply) => {
+    const row = await app.db.qaMemoryEntry(Number(req.params.id));
+    if (!row) return reply.code(404).send({ error: 'No such remembered change.' });
+    await app.db.deleteQaMemory(row.id);
+    qaChanged('*');
+    return memoryList();
   });
 
   // Each unit's own agreed date (subtitles ready for translation), set independently of every other unit's.
@@ -1250,7 +1292,16 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
     const ext = extname(p).toLowerCase();
     if (ext === '.srt' && q.format === 'vtt') {
       const text = (await readFile(p)).toString('utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n');
-      const vtt = 'WEBVTT\n\n' + text.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
+      // offset=<seconds>: cues moved later by that much, to sit on a composed video's timeline
+      // (its intro bumper) rather than the edit's. Used by QA; the SRT itself is never touched.
+      const shift = q.offset === undefined ? 0 : Number(q.offset);
+      if (!Number.isFinite(shift) || shift < 0 || shift > 3600) return reply.code(400).send({ error: 'offset must be a number of seconds.' });
+      const vtt = 'WEBVTT\n\n' + text.replace(/(\d{2}):(\d{2}):(\d{2}),(\d{3})/g, (_m, h, mi, se, ms) => {
+        if (!shift) return `${h}:${mi}:${se}.${ms}`;
+        const t = Math.round((Number(h) * 3600 + Number(mi) * 60 + Number(se) + Number(ms) / 1000 + shift) * 1000);
+        const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+        return `${pad(Math.floor(t / 3_600_000))}:${pad(Math.floor(t / 60_000) % 60)}:${pad(Math.floor(t / 1000) % 60)}.${pad(t % 1000, 3)}`;
+      });
       return reply.type('text/vtt; charset=utf-8').send(vtt);
     }
     if (q.view && ['.md', '.txt', '.json', '.toml', '.csv', '.srt', '.vtt'].includes(ext)) {

@@ -45,13 +45,14 @@ const rows = computed(() => {
     && (!missingOnly.value || UPLOAD_KINDS.some((k) => !file(t, k))));
 });
 // A module's documents that have a Mandarin translation: assignment briefs, unit activities and
-// additional documents (extra-<name>.md), in English, each with whether its .zh.md is in.
-interface DocRow { path: string; label: string; translated: boolean }
+// additional documents (extra-<name>.md), in English, each with whether its .zh.md is in and
+// whether the English has changed since it was translated.
+interface DocRow { path: string; label: string; translated: boolean; stale: boolean }
 function docsOf(m: string): DocRow[] {
   const sm = beacon.status?.summary.modules[m];
   if (!sm) return [];
   const all = sm.documents ?? [];
-  const has = (path: string) => all.some((d) => d.path === path && d.exists);
+  const zh = (path: string) => all.find((d) => d.path === path.replace(/\.md$/, '.zh.md') && d.exists);
   const out: DocRow[] = [];
   for (const d of all) {
     const rel = d.path.slice(m.length + 1);
@@ -59,15 +60,17 @@ function docsOf(m: string): DocRow[] {
     const a = /^assignment-(\d+)\.md$/.exec(rel);
     const u = /^(U\d{2})\/activity\.md$/.exec(rel);
     const label = a ? `Assignment ${a[1]}` : u ? `${u[1]} activity` : null;
-    if (label) out.push({ path: d.path, label, translated: has(d.path.replace(/\.md$/, '.zh.md')) });
+    if (label) out.push({ path: d.path, label, translated: !!zh(d.path), stale: !!zh(d.path)?.translation_stale });
   }
-  for (const x of sm.extras ?? []) out.push({ path: x.path, label: x.path.slice(m.length + 1).replace('/', ' · '), translated: x.translated });
+  for (const x of sm.extras ?? []) {
+    out.push({ path: x.path, label: x.path.slice(m.length + 1).replace('/', ' · '), translated: x.translated, stale: !!x.stale });
+  }
   return out;
 }
 const docLabel = (d: DocRow) => d.path.split('/').slice(1).join('/');
 function docShown(d: DocRow): boolean {
   const q = search.value.trim().toLowerCase();
-  return (!q || d.label.toLowerCase().includes(q) || d.path.toLowerCase().includes(q)) && (!missingOnly.value || !d.translated);
+  return (!q || d.label.toLowerCase().includes(q) || d.path.toLowerCase().includes(q)) && (!missingOnly.value || !d.translated || d.stale);
 }
 
 /** Rows with a module heading before the first topic of each module, and its documents after. */
@@ -333,6 +336,7 @@ onBeforeRouteLeave(async () => {
             <tr class="docs-row"><td :colspan="UPLOAD_KINDS.length + 2">
               <span class="text-weight-medium">Documents</span>
               <span class="text-grey-7 q-ml-sm">{{ g.docsAll.filter((d) => d.translated).length }} of {{ g.docsAll.length }} translated</span>
+              <span v-if="g.docsAll.some((d) => d.stale)" class="text-warning q-ml-sm">{{ g.docsAll.filter((d) => d.stale).length }} out of date</span>
             </td></tr>
             <tr v-for="d in g.docs" :key="d.path">
               <td class="topic-cell">
@@ -346,6 +350,13 @@ onBeforeRouteLeave(async () => {
                       <q-linear-progress :value="sent[cell(d.path, 'doc')]" size="6px" rounded color="primary" class="full-width" />
                     </template>
                     <div v-else class="row items-center no-wrap gap-xs text-caption"><q-spinner size="14px" color="primary" />Placing and checking…</div>
+                  </template>
+                  <template v-else-if="d.translated && d.stale">
+                    <div class="row items-center no-wrap gap-xs">
+                      <q-icon name="update" color="warning" size="16px" />
+                      <span class="text-caption">Mandarin out of date</span>
+                    </div>
+                    <div class="text-caption text-grey-7">The English changed after it was translated. Drop the new Mandarin to replace it.</div>
                   </template>
                   <template v-else-if="d.translated">
                     <div class="row items-center no-wrap gap-xs">

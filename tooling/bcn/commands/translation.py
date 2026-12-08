@@ -37,7 +37,7 @@ import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from .. import diagram, fsutil, handover
+from .. import diagram, doctranslation, fsutil, handover
 from ..coursemap import load_course_map, validate_activity, validate_doc
 from ..config import load
 from ..envelope import Diagnostic, Envelope, Fail, TopicResult, sha256_file, utcnow
@@ -424,6 +424,9 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
                 r.extra["action"] = "replaced" if dest.exists() else "placed"
                 fsutil.write_bytes(dest, data)
                 r.diagnostics.append(Diagnostic("XL_IMPORTED", f"{r.extra['action'].capitalize()} {rel}.", file=rel, lang="zh"))
+            # What English it was made from, so status can tell when that changes (doctranslation).
+            # Re-sending the same file still counts: it says this Mandarin is current.
+            doctranslation.record_translated(target.root / module, local_rel[:-len(".zh.md")] + ".md", utcnow())
             placed_docs.append((module, local_rel))
     finally:
         if tmp:

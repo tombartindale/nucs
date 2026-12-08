@@ -100,3 +100,10 @@ export const QA_STATUS: Record<string, { label: string; kind: string; icon: stri
   changes_needed: { label: 'Changes needed', kind: 'stale', icon: 'edit_note' },
   approved: { label: 'Approved', kind: 'done', icon: 'check_circle' },
 };
+/** Mandarin QA item kinds: icon, short label, and what it is in full. */
+export const QA_TYPE: Record<string, { icon: string; short: string; long: string }> = {
+  video: { icon: 'movie', short: 'Video', long: 'Composed Mandarin video' },
+  activity: { icon: 'assignment', short: 'Activity', long: 'Mandarin activity' },
+  brief: { icon: 'description', short: 'Assignment brief', long: 'Mandarin assignment brief' },
+  extra: { icon: 'article', short: 'Additional document', long: 'Mandarin additional document' },
+};

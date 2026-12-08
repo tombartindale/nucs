@@ -4,7 +4,7 @@
 import { copyFileSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { QaItemResponse, QaListResponse } from '@beacon/shared';
+import type { QaItemResponse, QaListResponse, QaMemoryResponse } from '@beacon/shared';
 import { startBackend, type Backend } from './harness.js';
 
 const VIDEO = 'video:KV7015-U01-T01';
@@ -23,6 +23,7 @@ beforeAll(async () => {
     for (const c of r.comments) await send(`/api/qa/comments/${c.id}`, 'DELETE');
     await send(`${path(item)}/status`, 'PUT', { status: 'to_review' });
   }
+  for (const m of (await send<QaMemoryResponse>('/api/qa/memory', 'GET')).body.memory) await send(`/api/qa/memory/${m.id}`, 'DELETE');
 }, 180_000);
 afterAll(async () => { await b?.stop(); });
 
@@ -42,7 +43,7 @@ describe('QA API', () => {
     expect(keys).toContain(ACTIVITY);
     expect(keys).not.toContain('video:KV7015-U01-T02');
     const act = body.items.find((i) => i.item === ACTIVITY)!;
-    expect(act).toMatchObject({ type: 'activity', path: 'KV7015/U01/activity.zh.md', status: 'to_review' });
+    expect(act).toMatchObject({ type: 'activity', path: 'KV7015/U01/activity.zh.md', pathEn: 'KV7015/U01/activity.md', status: 'to_review' });
   });
 
   it('takes anchored comments, resolves and deletes them', async () => {
@@ -58,6 +59,45 @@ describe('QA API', () => {
 
     const deleted = await send(`/api/qa/comments/${c.id}`, 'DELETE');
     expect(deleted.body.comments).toEqual([]);
+  });
+
+  it('keeps the wording a selected-text suggestion replaces', async () => {
+    const added = await send(`${path(VIDEO)}/comments`, 'POST', { body: '研究课题', kind: 'suggestion', anchorT: 1.2, original: ' 题目 ' });
+    expect(added.status).toBe(200);
+    const c = added.body.comments.find((x) => x.body === '研究课题')!;
+    expect(c).toMatchObject({ original: '题目', kind: 'suggestion', anchorT: 1.2 });
+    expect((await send(`${path(VIDEO)}/comments`, 'POST', { body: 'x', kind: 'comment', original: '题目' })).status).toBe(400);
+    expect((await send(`${path(VIDEO)}/comments`, 'POST', { body: 'x', kind: 'suggestion', original: '字'.repeat(1001) })).status).toBe(400);
+    await send(`/api/qa/comments/${c.id}`, 'DELETE');
+  });
+
+  it('remembers agreed changes for every item, and forgets them', async () => {
+    const r = await send<QaMemoryResponse>('/api/qa/memory', 'POST',
+      { original: '题目', replacement: '课题', context: 'Every research project begins with a topic', item: VIDEO, commentId: 7 });
+    expect(r.status).toBe(200);
+    expect(r.body.memory).toHaveLength(1);
+    const m = r.body.memory[0];
+    expect(m).toMatchObject({ original: '题目', replacement: '课题', item: VIDEO, commentId: 7 });
+    expect(m.by).toBeTruthy();
+    // Remembering the same change again adds nothing.
+    expect((await send<QaMemoryResponse>('/api/qa/memory', 'POST', { original: '题目', replacement: '课题' })).body.memory).toHaveLength(1);
+    // Shared: the other item's screen sees it too.
+    expect((await get<QaItemResponse>(ACTIVITY)).memory.map((x) => x.id)).toContain(m.id);
+    expect((await send('/api/qa/memory', 'POST', { original: '题目', replacement: '' })).status).toBe(400);
+    expect((await send('/api/qa/memory', 'POST', { original: '题目', replacement: '题目' })).status).toBe(400);
+    expect((await send('/api/qa/memory', 'POST', { original: 'a', replacement: 'b', item: '../x' })).status).toBe(400);
+    const gone = await send<QaMemoryResponse>(`/api/qa/memory/${m.id}`, 'DELETE');
+    expect(gone.body.memory).toEqual([]);
+    expect((await send(`/api/qa/memory/${m.id}`, 'DELETE')).status).toBe(404);
+  });
+
+  it('serves subtitles shifted onto the composed video\'s timeline', async () => {
+    const vtt = async (q: string) => (await fetch(`${b.url}/files/KV7015/U01/T01/edit/master.srt?format=vtt${q}`)).text();
+    expect(await vtt('')).toContain('00:00:00.600 --> 00:00:03.457');
+    expect(await vtt('&offset=4.25')).toContain('00:00:04.850 --> 00:00:07.707');
+    expect((await fetch(`${b.url}/files/KV7015/U01/T01/edit/master.srt?format=vtt&offset=-1`)).status).toBe(400);
+    const { body } = await send<QaListResponse>('/api/qa', 'GET');
+    expect(body.items.find((i) => i.item === VIDEO)).toMatchObject({ srtEn: 'KV7015/U01/T01/edit/master.srt', srtOffset: 0 });
   });
 
   it('records a verdict and flags the file changing after it', async () => {

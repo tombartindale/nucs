@@ -100,7 +100,8 @@ CREATE TABLE IF NOT EXISTS unit_plans (
 );
 -- Internal QA of the Mandarin deliverables: one row per item that has a verdict (an item
 -- with no row is simply 'to_review'), and the reviewers' comments on it. Items are keyed
--- 'video:<topic id>' or 'activity:<module>/<unit>'. Review conversation, not content, so
+-- 'video:<topic id>', 'activity:<module>/<unit>', 'brief:<module>/assignment-<n>' or
+-- 'extra:<module>/[<unit>/]extra-<name>'. Review conversation, not content, so
 -- it lives here rather than in the tree. reviewed_mtime is the file's mtime when the
 -- verdict was given, so a file changed since then can be flagged for another look.
 CREATE TABLE IF NOT EXISTS qa_reviews (
@@ -127,6 +128,21 @@ CREATE INDEX IF NOT EXISTS qa_comments_item ON qa_comments(item);
 -- Where a comment came from when it was not typed in the app: 'claude' for one written
 -- through the MCP endpoint (mcp.ts) on someone's behalf. NULL for the app's own.
 ALTER TABLE qa_comments ADD COLUMN IF NOT EXISTS via TEXT;
+-- A suggestion made by selecting text in the subtitles or activity: the wording it replaces.
+ALTER TABLE qa_comments ADD COLUMN IF NOT EXISTS original TEXT;
+-- Agreed changes the reviewers asked to remember: wherever ORIGINAL turns up again in the
+-- Mandarin, the QA screen offers REPLACEMENT (or shows it for checking when only similar).
+-- Never applied to files automatically. context is the English it translated, when known.
+CREATE TABLE IF NOT EXISTS qa_memory (
+    id SERIAL PRIMARY KEY,
+    original TEXT NOT NULL,
+    replacement TEXT NOT NULL,
+    context TEXT,
+    item TEXT,
+    comment_id INTEGER,
+    by TEXT NOT NULL,
+    at TEXT NOT NULL
+);
 -- Personal API tokens for the MCP endpoint (Claude Desktop). Each belongs to one signed-in
 -- person and acts as them; only the sha256 is stored, the token is shown once at creation.
 CREATE TABLE IF NOT EXISTS api_tokens (
@@ -192,7 +208,12 @@ export interface QaReviewRow {
 export interface QaCommentRow {
   id: number; item: string; body: string; kind: string; anchor_t: number | null; anchor_line: number | null;
   by: string; at: string; resolved: boolean; resolved_by: string | null; resolved_at: string | null;
-  via: string | null;
+  via: string | null; original: string | null;
+}
+
+export interface QaMemoryRow {
+  id: number; original: string; replacement: string; context: string | null;
+  item: string | null; comment_id: number | null; by: string; at: string;
 }
 
 export class DB {
@@ -323,10 +344,10 @@ export class DB {
       [item, status, by, new Date().toISOString(), mtime]);
   }
 
-  async addQaComment(c: { item: string; body: string; kind: string; anchor_t: number | null; anchor_line: number | null; by: string; via?: string | null }): Promise<QaCommentRow> {
+  async addQaComment(c: { item: string; body: string; kind: string; anchor_t: number | null; anchor_line: number | null; by: string; via?: string | null; original?: string | null }): Promise<QaCommentRow> {
     const res = await this.pool.query<QaCommentRow>(
-      `INSERT INTO qa_comments(item, body, kind, anchor_t, anchor_line, by, at, via) VALUES($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-      [c.item, c.body, c.kind, c.anchor_t, c.anchor_line, c.by, new Date().toISOString(), c.via ?? null]);
+      `INSERT INTO qa_comments(item, body, kind, anchor_t, anchor_line, by, at, via, original) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+      [c.item, c.body, c.kind, c.anchor_t, c.anchor_line, c.by, new Date().toISOString(), c.via ?? null, c.original ?? null]);
     return res.rows[0];
   }
 
@@ -344,6 +365,27 @@ export class DB {
 
   async deleteQaComment(id: number): Promise<void> {
     await this.pool.query('DELETE FROM qa_comments WHERE id=$1', [id]);
+  }
+
+  async qaMemory(): Promise<QaMemoryRow[]> {
+    const res = await this.pool.query<QaMemoryRow>('SELECT * FROM qa_memory ORDER BY at, id');
+    return res.rows;
+  }
+
+  async addQaMemory(m: Omit<QaMemoryRow, 'id' | 'at'>): Promise<QaMemoryRow> {
+    const res = await this.pool.query<QaMemoryRow>(
+      'INSERT INTO qa_memory(original, replacement, context, item, comment_id, by, at) VALUES($1, $2, $3, $4, $5, $6, $7) RETURNING *',
+      [m.original, m.replacement, m.context, m.item, m.comment_id, m.by, new Date().toISOString()]);
+    return res.rows[0];
+  }
+
+  async qaMemoryEntry(id: number): Promise<QaMemoryRow | null> {
+    const res = await this.pool.query<QaMemoryRow>('SELECT * FROM qa_memory WHERE id=$1', [id]);
+    return res.rows[0] ?? null;
+  }
+
+  async deleteQaMemory(id: number): Promise<void> {
+    await this.pool.query('DELETE FROM qa_memory WHERE id=$1', [id]);
   }
 
   async close(): Promise<void> { await this.pool.end(); }

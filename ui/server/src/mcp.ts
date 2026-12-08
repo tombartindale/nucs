@@ -28,7 +28,9 @@ const VERSION = '1.0.0';
 
 const TOPIC_ID = z.string().regex(/^[A-Z]{2}\d{4}-U\d{2}-T\d{2}$/).describe('Topic id, e.g. KV7015-U01-T03');
 const MODULE_ID = z.string().regex(/^[A-Z]{2}\d{4}$/).describe('Module code, e.g. KV7015');
-const QA_ITEM_ID = z.string().describe("QA item id: 'video:<topic id>' (a topic's composed Mandarin video) or 'activity:<module>/<unit>' (a unit's Mandarin activity), e.g. 'video:KV7015-U01-T03' or 'activity:KV7015/U01'");
+const QA_ITEM_ID = z.string().describe("QA item id: 'video:<topic id>' (a topic's composed Mandarin video), 'activity:<module>/<unit>' (a unit's "
+  + "Mandarin activity), 'brief:<module>/assignment-<n>' (a Mandarin assignment brief) or 'extra:<module>/[<unit>/]extra-<name>' (a Mandarin "
+  + "additional document), e.g. 'video:KV7015-U01-T03', 'activity:KV7015/U01', 'brief:KV7015/assignment-1'");
 const LANG = z.enum(['en', 'zh']).default('en').describe('en (English) or zh (Mandarin)');
 
 class ToolError extends Error {}
@@ -276,7 +278,8 @@ function buildServer(call: Call, fetchFile: FetchFile): McpServer {
   s.registerTool('read_document', {
     title: 'Module document',
     description: 'A module document as stored, by path: KV7015/course-map.md, KV7015/assets.md (asset requests), KV7015/reading-list.md, '
-      + 'KV7015/assignment-1.md, KV7015/U03/activity.md, or the Mandarin versions (activity.zh.md, assignment-1.zh.md). '
+      + 'KV7015/assignment-1.md, KV7015/U03/activity.md, additional documents (KV7015/extra-case-study.md, KV7015/U01/extra-notes.md), or the Mandarin versions '
+      + '(activity.zh.md, assignment-1.zh.md, extra-notes.zh.md). '
       + 'programme_overview(module) lists which exist.',
     inputSchema: { path: z.string().describe('e.g. KV7015/course-map.md') },
     annotations: { readOnlyHint: true },
@@ -330,15 +333,16 @@ function buildServer(call: Call, fetchFile: FetchFile): McpServer {
         && (!needs_attention || i.status === 'to_review' || i.changedSinceReview))
       .map((i: QaItem) => ({
         item: i.item, type: i.type, title: i.title, module: i.module, unit: i.unit, topic: i.topic, path: i.path,
-        status: i.status, changed_since_review: i.changedSinceReview, stale: i.stale, open_comments: i.openComments, comments: i.comments,
+        status: i.status, changed_since_review: i.changedSinceReview, stale: i.stale, english_changed: i.englishChanged,
+        open_comments: i.openComments, comments: i.comments,
       }));
   }));
 
   s.registerTool('get_qa_item', {
     title: 'QA item',
     description: 'One QA item with its verdict and every comment (id, text, kind, anchor, author, resolved). For a video, read its script '
-      + 'with get_topic / get_topic_source and its Mandarin subtitles with get_subtitles(lang zh); for an activity, read_document its path '
-      + 'and the English activity.md beside it.',
+      + 'with get_topic / get_topic_source and its Mandarin subtitles with get_subtitles(lang zh), whose times are before the intro: add this item\'s srtOffset to get video time; for a document (activity, brief, extra), read_document its path '
+      + 'and its pathEn, the English it translates. englishChanged: the English has changed since this Mandarin was translated.',
     inputSchema: { item: QA_ITEM_ID },
     annotations: { readOnlyHint: true },
   }, tool(async ({ item }: { item: string }) => call<QaItemResponse>('GET', `/api/qa/item/${encodeURIComponent(item)}`)));
@@ -346,17 +350,19 @@ function buildServer(call: Call, fetchFile: FetchFile): McpServer {
   s.registerTool('add_qa_comment', {
     title: 'Add QA comment',
     description: 'Adds a comment or suggestion to a QA item, recorded as the signed-in person and marked "via Claude". Anchor it to a '
-      + 'time in the video (seconds) or a line of the activity where you can. A suggestion should give the replacement text.',
+      + 'time in the video (seconds) or a line of the document where you can. A suggestion gives the replacement text as body and, '
+      + 'where it replaces specific Mandarin wording, that exact wording as original.',
     inputSchema: {
       item: QA_ITEM_ID,
       body: z.string().min(1).max(5000),
       kind: z.enum(['comment', 'suggestion']).default('comment'),
-      anchor_seconds: z.number().min(0).optional().describe('video items: seconds into the video'),
-      anchor_line: z.number().int().min(1).optional().describe('activity items: line number in the .zh.md'),
+      anchor_seconds: z.number().min(0).optional().describe('video items: seconds into the composed video, i.e. a get_subtitles time plus the item\'s srtOffset (its intro)'),
+      anchor_line: z.number().int().min(1).optional().describe('document items: line number in the .zh.md'),
+      original: z.string().min(1).max(1000).optional().describe('suggestions: the exact Mandarin wording being replaced (body is the new wording)'),
     },
-  }, tool(async (a: { item: string; body: string; kind: string; anchor_seconds?: number; anchor_line?: number }) => {
+  }, tool(async (a: { item: string; body: string; kind: string; anchor_seconds?: number; anchor_line?: number; original?: string }) => {
     const r = await call<QaItemResponse>('POST', `/api/qa/item/${encodeURIComponent(a.item)}/comments`,
-      { body: a.body, kind: a.kind, anchorT: a.anchor_seconds ?? null, anchorLine: a.anchor_line ?? null });
+      { body: a.body, kind: a.kind, anchorT: a.anchor_seconds ?? null, anchorLine: a.anchor_line ?? null, original: a.original ?? null });
     return { added: r.comments[r.comments.length - 1], item: r.item };
   }));
 
@@ -437,19 +443,21 @@ function buildServer(call: Call, fetchFile: FetchFile): McpServer {
   s.registerPrompt('review_qa_item', {
     title: 'Review a QA item',
     description: 'Review one Mandarin deliverable against its English source and leave anchored comments.',
-    argsSchema: { item: z.string().describe("e.g. video:KV7015-U01-T03 or activity:KV7015/U01") },
+    argsSchema: { item: z.string().describe("e.g. video:KV7015-U01-T03, activity:KV7015/U01 or brief:KV7015/assignment-1") },
   }, ({ item }) => user(
     `Review the NUCS QA item ${item}.\n\n`
-    + `1. get_qa_item to see its verdict and the comments already made; don't repeat those.\n`
+    + `1. get_qa_item to see its verdict, the comments already made (don't repeat those) and memory, the changes reviewers have `
+    + `agreed across the course: keep to that wording wherever the same phrase appears.\n`
     + `2. For a video: get_topic_source (en and zh) and get_subtitles (zh), and compare the Mandarin narration and subtitles with the English `
     + `script slide by slide. Look at the Mandarin slides with get_rendered_slide (lang zh) where the text or a translated image matters. `
-    + `For an activity: read_document the .zh.md and the English activity.md beside it.\n`
+    + `For a document (activity, assignment brief, additional document): read_document the .zh.md and the English it translates `
+    + `(pathEn). If englishChanged, the English was edited after this was translated: say what in the English the Mandarin no longer covers.\n`
     + `3. Look for: meaning changed or lost, untranslated or machine-literal phrasing, inconsistent terminology across the module, `
     + `subtitle text that does not match the narration, English left in a slide or image, text that overflows or is cut off, and `
     + `anything a Mandarin-speaking student would stumble on.\n`
-    + `4. List what you found, most serious first, each with its anchor (video seconds from the subtitle timings, or activity line) `
-    + `and, where you can, replacement text.\n`
-    + `5. Ask me which to post, then add_qa_comment for those (kind suggestion when you give replacement text). `
+    + `4. List what you found, most serious first, each with its anchor (video seconds from the subtitle timings, or document line) `
+    + `and, where you can, replacement text. Video anchors are subtitle times plus srtOffset from get_qa_item.\n`
+    + `5. Ask me which to post, then add_qa_comment for those (kind suggestion with original when you give replacement text). `
     + `Don't change the verdict unless I ask.`));
 
   s.registerPrompt('reconcile_module', {

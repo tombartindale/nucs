@@ -105,6 +105,9 @@ async function deleteBrief(b: { path: string; n: number; zh: unknown }) {
               <span class="text-subtitle1">Assignment {{ b.n }}</span>
               <q-badge v-if="b.errors" color="negative">{{ plural(b.errors, 'error') }}</q-badge>
               <q-badge v-if="b.warnings" color="warning" text-color="black">{{ plural(b.warnings, 'warning') }}</q-badge>
+              <q-badge v-if="b.zh?.translation_stale" color="warning" text-color="black" label="Mandarin out of date">
+                <q-tooltip>The English changed after it was translated. Send it to the translator again.</q-tooltip>
+              </q-badge>
             </q-item-label>
             <div class="row q-gutter-sm q-mt-xs">
               <q-btn flat dense no-caps icon="edit" label="Edit" :to="`/edit-doc/${b.path}`" @click="open = false" />

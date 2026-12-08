@@ -15,7 +15,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from .. import fsutil, srt, storage, tools
+from .. import doctranslation, fsutil, srt, storage, tools
 from ..config import Theme, load_theme, resolve_theme_name
 from ..coursemap import module_title
 from ..envelope import Diagnostic, Envelope, Fail, TopicResult, sha256_file
@@ -221,13 +221,18 @@ def run(args: argparse.Namespace, env: Envelope, target: Target) -> None:
         activity_names = [f"{u}/activity.md" for u in units]
         activity_names += [f"{u}/activity.zh.md" for u in units if (mdir / u / "activity.zh.md").is_file()]
         documents = []
+        xl_record = fsutil.read_json(doctranslation.record_path(mdir)) or {}
         for rel in names + activity_names:
             mine = [d for d in diags if d.file == f"{m}/{rel}"]
-            documents.append({"path": f"{m}/{rel}", "exists": (mdir / rel).is_file(),
-                              "errors": sum(1 for d in mine if d.level == "error"),
-                              "warnings": sum(1 for d in mine if d.level == "warn"),
-                              "quiz": _quiz(target.root, m, rel),
-                              "pdf": _doc_pdf(target.root, m, rel)})
+            doc = {"path": f"{m}/{rel}", "exists": (mdir / rel).is_file(),
+                   "errors": sum(1 for d in mine if d.level == "error"),
+                   "warnings": sum(1 for d in mine if d.level == "warn"),
+                   "quiz": _quiz(target.root, m, rel),
+                   "pdf": _doc_pdf(target.root, m, rel)}
+            if rel.endswith(".zh.md"):
+                # The English changed since this was translated (None: no record of what it was made from).
+                doc["translation_stale"] = doctranslation.stale(mdir, rel[:-len(".zh.md")] + ".md", xl_record)
+            documents.append(doc)
         # Additional documents (extra-<name>.md, in the module or a unit): only ever translated,
         # so all there is to show is whether the translation is in.
         extras = [p.relative_to(mdir).as_posix() for p in sorted(mdir.glob("extra-*.md")) + sorted(mdir.glob("U[0-9][0-9]/extra-*.md"))
@@ -235,7 +240,8 @@ def run(args: argparse.Namespace, env: Envelope, target: Target) -> None:
         module_docs[m] = {
             "course_map": ctx.course_map.path.is_file(),
             "documents": documents,
-            "extras": [{"path": f"{m}/{rel}", "translated": (mdir / rel.replace(".md", ".zh.md")).is_file()} for rel in extras],
+            "extras": [{"path": f"{m}/{rel}", "translated": (mdir / rel.replace(".md", ".zh.md")).is_file(),
+                        "stale": doctranslation.stale(mdir, rel, xl_record)} for rel in extras],
             "errors": sum(1 for d in diags if d.level == "error"),
             "title": module_title(ctx.course_map.path),
             "unit_titles": dict(ctx.course_map.units),
