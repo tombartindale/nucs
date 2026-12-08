@@ -1,11 +1,11 @@
 // The QA task list's filter, shared with the review screen so "Next" steps through the same
 // list the reviewer was looking at. Remembered for the tab (a convenience only).
 import { computed, reactive, watch } from 'vue';
-import type { QaItem } from '@beacon/shared';
+import type { QaItem, QaItemType } from '@beacon/shared';
 import { useBeacon } from '@/stores/beacon';
 
 export type QaShow = 'outstanding' | 'to_review' | 'changes_needed' | 'approved' | 'all';
-interface Filter { show: QaShow; module: string | null; type: 'video' | 'activity' | null }
+interface Filter { show: QaShow; module: string | null; type: QaItemType | null }
 
 const KEY = 'qa-filter';
 function load(): Filter {

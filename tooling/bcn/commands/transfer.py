@@ -42,7 +42,7 @@ import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from .. import fsutil, handover, storage
+from .. import doctranslation, fsutil, handover, storage
 from ..envelope import Cancelled, Diagnostic, Envelope, Fail, TopicResult, sha256_file, utcnow
 from ..markdown import parse
 from ..progress import CANCEL, Progress
@@ -66,7 +66,7 @@ FULL_ROOT_DOCS = ("assignment-policy.md", "assignment-policy.zh.md")
 # zip path is always "state/<module>/..." and import can accept exactly these paths, nothing else.
 FULL_STATE_PREFIX = "state/"
 FULL_STATE_ROOT = "sync-state.json"
-STATE_PATH_RE = re.compile(r"[A-Z]{2}\d{4}/U\d{2}/T\d{2}/(?:review\.json|translation\.json|(?:build|out)/[^/]+\.(?:json|csv))")
+STATE_PATH_RE = re.compile(r"[A-Z]{2}\d{4}/(?:translation\.json|U\d{2}/T\d{2}/(?:review\.json|translation\.json|(?:build|out)/[^/]+\.(?:json|csv)))")
 
 
 def add_args(p: argparse.ArgumentParser) -> None:
@@ -140,6 +140,10 @@ def _state_entries(target: Target) -> list:
     sync_state = target.root / FULL_STATE_ROOT
     if sync_state.is_file():
         out.append(E(sync_state, None, FULL_STATE_PREFIX + FULL_STATE_ROOT, None))
+    for m in target.modules:  # each module's record of what its documents' translations were made from
+        rec = doctranslation.record_path(target.root / m)
+        if rec.is_file():
+            out.append(E(rec, None, FULL_STATE_PREFIX + rec.relative_to(target.root).as_posix(), m))
     for t in target.topics:
         for f in [t.review_file, t.translation_file, *sorted(t.build.glob("*.json")), *sorted(t.build.glob("*.csv")), *sorted(t.out.glob("*.json"))]:
             if f.is_file():
@@ -227,6 +231,20 @@ def _export(env: Envelope, target: Target, want: "handover.Want", nested: bool, 
             rec.setdefault("exports", []).append({"batch": batch, "at": created, "files": sent.get(t.id, [])})
             fsutil.write_json(t.translation_file, rec)
             env.diagnostics.append(Diagnostic("XL_EXPORTED", f"{t.id} sent for translation in {batch}.", topic=t.id, lang="zh"))
+
+    # English documents going to a translator: what a returned translation of each was made from.
+    if "return" in manifest:
+        docs: dict[str, list[str]] = {}
+        for e in entries:
+            if e.src is not None and e.module and not e.topic:
+                try:
+                    rel = e.src.relative_to(target.root / e.module).as_posix()
+                except ValueError:
+                    continue
+                if doctranslation.is_translated_doc(rel):
+                    docs.setdefault(e.module, []).append(rel)
+        for module, rels in docs.items():
+            doctranslation.record_sent(target.root / module, rels, batch, created)
 
     env.artifacts.append(env.artifact(zpath, "transfer-export"))
     env.extra["batch"] = batch

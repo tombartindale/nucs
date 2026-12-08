@@ -65,13 +65,16 @@ export interface QuizInfo { questions: number; package: string; exists: boolean;
 export interface DocPdfInfo { path: string; exists: boolean; stale: boolean | null }
 export interface ModuleDocument {
   path: string; exists: boolean; errors: number; warnings: number; quiz: QuizInfo | null; pdf: DocPdfInfo | null;
+  /** A .zh.md only: the English has changed since it was translated. null when there is no
+   *  record of the English it was made from (translated before the record was kept). */
+  translation_stale?: boolean | null;
 }
 export interface ModuleSummary {
   topics: number; units: string[]; en: Record<string, number>; zh: Record<string, number>; complete: Record<Lang, number>;
   blocked: number; stale: number; cloud: number; diagnostics: Record<Level, number>; unreviewed: number;
   course_map: boolean; documents: ModuleDocument[];
   /** Additional documents (extra-<name>.md in the module or a unit): only translated, never checked or delivered. */
-  extras?: Array<{ path: string; translated: boolean }>;
+  extras?: Array<{ path: string; translated: boolean; /** As ModuleDocument.translation_stale. */ stale?: boolean | null }>;
   errors: number; title: string; unit_titles: Record<string, string>;
   /** The module's reading list (bcn readinglist), null if there's no course-map.md to build it from. */
   reading_list: DocPdfInfo | null;
@@ -293,16 +296,26 @@ export type PlansSummaryResponse = Record<string, {
 /** A reviewer's verdict on one QA item. Everything starts at to_review. */
 export type QaStatus = 'to_review' | 'changes_needed' | 'approved';
 export type QaCommentKind = 'comment' | 'suggestion';
-/** One thing to QA: a topic's composed Mandarin video, or a unit's Mandarin activity.
- *  `item` is its key: 'video:KV7015-U01-T01' or 'activity:KV7015/U01'. */
+/** One thing to QA: a topic's composed Mandarin video, or the Mandarin of a module document
+ *  that goes to the translator. `item` is its key: 'video:KV7015-U01-T01', 'activity:KV7015/U01',
+ *  'brief:KV7015/assignment-1', or 'extra:KV7015/extra-case-study' / 'extra:KV7015/U01/extra-notes'. */
+export type QaItemType = 'video' | 'activity' | 'brief' | 'extra';
 export interface QaItem {
-  item: string; type: 'video' | 'activity';
-  module: string; unit: string; topic: string | null; title: string;
-  /** The file reviewed (the .mp4 or the .zh.md), and the video's Mandarin subtitles. */
-  path: string; srt: string | null;
+  item: string; type: QaItemType;
+  /** unit: null for a module-level brief or additional document. */
+  module: string; unit: string | null; topic: string | null; title: string;
+  /** The file reviewed (the .mp4 or the .zh.md). For a video, its Mandarin and English subtitles
+   *  as compose took them (the built subtitle file, else the edit's master), on the edit's timeline,
+   *  and srtOffset: the seconds to add to put them on the composed video's (its intro bumper). */
+  path: string; srt: string | null; srtEn: string | null; srtOffset: number;
+  /** For a document, the English it translates (null if there is none). */
+  pathEn: string | null;
   mtime: string | null; stale: boolean;
+  /** A document only: the English has changed since this Mandarin was translated, so it may
+   *  need translating again (bcn status's translation_stale; false when unknown). */
+  englishChanged: boolean;
   status: QaStatus; statusBy: string; statusAt: string | null;
-  /** The file changed after someone approved it or asked for changes. */
+  /** The file (or, for a document, its English) changed after someone approved it or asked for changes. */
   changedSinceReview: boolean;
   openComments: number; comments: number; lastActivity: string | null;
 }
@@ -315,11 +328,22 @@ export interface QaComment {
   mine: boolean;
   /** 'claude': written through Claude (the MCP endpoint) on that person's behalf. */
   via: 'claude' | null;
+  /** A suggestion made by selecting text: the Mandarin wording it replaces (body is the new wording). */
+  original: string | null;
+}
+/** An agreed change, remembered so the same wording can be offered wherever the phrase turns up again. */
+export interface QaMemory {
+  id: number; original: string; replacement: string;
+  /** The English the phrase translated when it was agreed (a subtitle cue), to judge "same context". */
+  context: string | null;
+  item: string | null; commentId: number | null; by: string; at: string;
 }
 export interface QaListResponse { items: QaItem[] }
-export interface QaItemResponse { item: QaItem; comments: QaComment[] }
+export interface QaItemResponse { item: QaItem; comments: QaComment[]; memory: QaMemory[] }
+export interface QaMemoryResponse { memory: QaMemory[] }
+export interface QaMemoryRequest { original: string; replacement: string; context?: string | null; item?: string | null; commentId?: number | null }
 export interface QaStatusRequest { status: QaStatus }
-export interface QaCommentRequest { body: string; kind?: QaCommentKind; anchorT?: number | null; anchorLine?: number | null }
+export interface QaCommentRequest { body: string; kind?: QaCommentKind; anchorT?: number | null; anchorLine?: number | null; original?: string | null }
 export interface QaResolveRequest { resolved: boolean }
 
 /** A personal API token for Claude Desktop (GET/POST /api/tokens). The token itself only ever comes back from POST. */
@@ -345,7 +369,7 @@ export type ServerEvent =
   | { type: 'job'; job: JobSummary }
   | { type: 'job-event'; job: number; target_index: number; target_count: number; event: BcnEvent }
   | { type: 'warnings'; warnings: string[] }
-  /** A QA item's status or comments changed: open QA screens refetch. */
+  /** A QA item's status or comments changed ('*': the agreed changes did): open QA screens refetch. */
   | { type: 'qa'; item: string }
   // Internal: tells a worker process to check for queued jobs now rather than on its next
   // poll. Carried over the same bus as browser-facing events for simplicity, but the

@@ -7,7 +7,7 @@ import type { QaItem } from '@beacon/shared';
 import PageHeader from '@/components/PageHeader.vue';
 import StateChip from '@/components/StateChip.vue';
 import { outstanding, useQaFilter, type QaShow } from '@/composables/qaFilter';
-import { fmtAgo, plural, QA_STATUS } from '@/format';
+import { fmtAgo, plural, QA_STATUS, QA_TYPE } from '@/format';
 import { useBeacon } from '@/stores/beacon';
 
 const beacon = useBeacon();
@@ -25,7 +25,8 @@ const SHOWS = computed<Array<{ value: QaShow; label: string; n: number }>>(() =>
   { value: 'all', label: 'All', n: count(() => true) },
 ]);
 const modules = computed(() => [...new Set(all.value.map((i) => i.module))].sort());
-const TYPES = [{ label: 'All types', value: null }, { label: 'Videos', value: 'video' }, { label: 'Activities', value: 'activity' }];
+const TYPES = [{ label: 'All types', value: null }, { label: 'Videos', value: 'video' }, { label: 'Activities', value: 'activity' },
+  { label: 'Assignment briefs', value: 'brief' }, { label: 'Additional documents', value: 'extra' }];
 
 const columns = [
   { name: 'type', label: '', field: 'type', align: 'left' as const, style: 'width: 40px' },
@@ -34,7 +35,7 @@ const columns = [
   { name: 'comments', label: 'Comments', field: 'openComments', align: 'left' as const },
   { name: 'activity', label: 'Last activity', field: 'lastActivity', align: 'left' as const },
 ];
-const code = (i: QaItem) => (i.topic ?? `${i.module}-${i.unit}`);
+const code = (i: QaItem) => (i.topic ?? [i.module, i.unit].filter(Boolean).join('-'));
 const open = (i: QaItem) => router.push(`/qa/${i.item}`);
 const sub = computed(() => {
   const n = all.value.filter(outstanding).length;
@@ -66,8 +67,8 @@ const sub = computed(() => {
         :rows-per-page-options="[25, 50, 100, 0]" class="qa-table" @row-click="(_e: Event, row: QaItem) => open(row)">
         <template #body-cell-type="p">
           <q-td :props="p">
-            <q-icon :name="p.row.type === 'video' ? 'movie' : 'assignment'" size="20px" color="grey-7">
-              <q-tooltip>{{ p.row.type === 'video' ? 'Composed Mandarin video' : 'Mandarin activity' }}</q-tooltip>
+            <q-icon :name="QA_TYPE[p.row.type].icon" size="20px" color="grey-7">
+              <q-tooltip>{{ QA_TYPE[p.row.type].long }}</q-tooltip>
             </q-icon>
           </q-td>
         </template>
@@ -75,8 +76,9 @@ const sub = computed(() => {
           <q-td :props="p">
             <div class="text-weight-medium">{{ p.row.title }}</div>
             <div class="text-caption text-grey-7">
-              {{ code(p.row) }} · {{ p.row.type === 'video' ? 'Video' : 'Activity' }}
+              {{ code(p.row) }} · {{ QA_TYPE[p.row.type].short }}
               <span v-if="p.row.stale" class="text-warning"> · out of date</span>
+              <span v-if="p.row.englishChanged" class="text-warning"> · English changed since translated</span>
             </div>
           </q-td>
         </template>
@@ -85,7 +87,7 @@ const sub = computed(() => {
             <div class="row items-center gap-xs no-wrap">
               <StateChip :kind="QA_STATUS[p.row.status].kind" :label="QA_STATUS[p.row.status].label" :icon="QA_STATUS[p.row.status].icon" />
               <StateChip v-if="p.row.changedSinceReview" kind="warn" label="Changed since" icon="update">
-                <q-tooltip>The file has changed since it was marked {{ QA_STATUS[p.row.status].label.toLowerCase() }}: look again.</q-tooltip>
+                <q-tooltip>The file, or the English it translates, has changed since it was marked {{ QA_STATUS[p.row.status].label.toLowerCase() }}: look again.</q-tooltip>
               </StateChip>
             </div>
             <div v-if="p.row.statusBy" class="text-caption text-grey-7">{{ p.row.statusBy }}</div>

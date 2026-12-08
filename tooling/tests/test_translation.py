@@ -390,8 +390,8 @@ def test_export_sends_module_and_unit_extras_and_import_places_them(doc_only_mod
 
     code, env = bcn(capsys, "status", str(mdir))
     assert env["summary"]["modules"]["KV7015"]["extras"] == [
-        {"path": "KV7015/extra-case-study.md", "translated": True},
-        {"path": "KV7015/U01/extra-notes.md", "translated": True}]
+        {"path": "KV7015/extra-case-study.md", "translated": True, "stale": False},
+        {"path": "KV7015/U01/extra-notes.md", "translated": True, "stale": False}]
 
 
 def test_transfer_round_trips_extras_by_their_names(doc_only_module, tmp_path, capsys):
@@ -544,3 +544,101 @@ def test_import_refuses_words_for_a_diagram_changed_since_it_was_sent(tree, tmp_
     code, env = bcn(capsys, "translation", str(t), "--import", str(back))
     assert not (t / "assets/fig/pipeline.zh.svg").exists()
     assert [x["code"] for x in env["return_to_translator"]] == ["XL_DIAGRAM_CHANGED"]
+
+
+# -- a translated document goes out of date when its English changes ------------------------------
+
+BRIEF_ZH = "# 作业一：研究计划\n\n写一份简短的计划。\n"
+
+
+def _doc_states(root: Path, capsys) -> dict:
+    """{path: translation_stale} for each Mandarin document, and each extra's stale, from status."""
+    code, env = bcn(capsys, "status", str(root / "KV7015"))
+    m = env["summary"]["modules"]["KV7015"]
+    out = {d["path"]: d["translation_stale"] for d in m["documents"] if d["path"].endswith(".zh.md")}
+    out.update({x["path"]: x["stale"] for x in m["extras"]})
+    return out
+
+
+def _return(root: Path, tmp_path: Path, capsys, files: dict[str, str]) -> None:
+    back = tmp_path / f"back-{len(list(tmp_path.glob('back-*')))}"
+    back.mkdir()
+    for name, text in files.items():
+        (back / name).write_text(text, encoding="utf-8")
+    code, env = bcn(capsys, "translation", str(root / "KV7015"), "--import", str(back))
+    assert any(d["code"] == "XL_IMPORTED" for d in env["diagnostics"]) or env["results"], env
+
+
+def test_a_translation_goes_stale_when_its_english_body_changes(doc_only_module, tmp_path, capsys):
+    mdir = doc_only_module / "KV7015"
+    _return(doc_only_module, tmp_path, capsys, {"KV7015-assignment-1.zh.md": BRIEF_ZH})
+    assert _doc_states(doc_only_module, capsys) == {"KV7015/assignment-1.zh.md": False}
+    (mdir / "assignment-1.md").write_text(ASSIGNMENT.replace("One PDF.", "One PDF, under 2000 words."))
+    assert _doc_states(doc_only_module, capsys) == {"KV7015/assignment-1.zh.md": True}
+    # The translator sends the new Mandarin: current again.
+    _return(doc_only_module, tmp_path, capsys, {"KV7015-assignment-1.zh.md": BRIEF_ZH + "\n两千字以内。\n"})
+    assert _doc_states(doc_only_module, capsys) == {"KV7015/assignment-1.zh.md": False}
+
+
+def test_cover_fields_line_endings_and_mandarin_edits_dont_make_it_stale(doc_only_module, tmp_path, capsys):
+    mdir = doc_only_module / "KV7015"
+    (mdir / "assignment-1.md").write_text("---\ntutor:\nyear:\n---\n\n" + ASSIGNMENT)
+    _return(doc_only_module, tmp_path, capsys, {"KV7015-assignment-1.zh.md": BRIEF_ZH})
+    # Staff fill in the run's details, and an editor saves it with CRLF and a trailing newline.
+    filled = "---\ntutor: A. Tutor, a.tutor@example.ac.uk\nyear: 2026/27 Semester 1\ndeadline: 1 May\n---\n\n" + ASSIGNMENT
+    (mdir / "assignment-1.md").write_bytes((filled + "\n").replace("\n", "\r\n").encode())
+    (mdir / "assignment-1.zh.md").write_text(BRIEF_ZH + "改了一个字。\n", encoding="utf-8")
+    assert _doc_states(doc_only_module, capsys) == {"KV7015/assignment-1.zh.md": False}
+    # Other front matter does count: it is part of what was translated.
+    (mdir / "assignment-1.md").write_text("---\ntutor:\nlang: en\nassignment: 2\n---\n\n" + ASSIGNMENT)
+    assert _doc_states(doc_only_module, capsys) == {"KV7015/assignment-1.zh.md": True}
+
+
+def test_a_translation_from_before_the_record_is_unknown_not_stale(doc_only_module, capsys):
+    (doc_only_module / "KV7015" / "assignment-1.zh.md").write_text(BRIEF_ZH, encoding="utf-8")
+    assert _doc_states(doc_only_module, capsys) == {"KV7015/assignment-1.zh.md": None}
+
+
+def test_english_edited_while_out_for_translation_is_stale_on_return(doc_only_module, tmp_path, capsys):
+    mdir = doc_only_module / "KV7015"
+    (mdir / "U01").mkdir()
+    (mdir / "U01" / "extra-notes.md").write_text("# Notes\n\nText.\n")
+    code, env = bcn(capsys, "translation", str(mdir), "--export")
+    assert code == 0, env["diagnostics"]
+    sent = json.loads((mdir / "translation.json").read_text())["documents"]
+    assert set(sent) == {"assignment-1.md", "U01/extra-notes.md"} and all("sent" in v for v in sent.values())
+    # The English changes while the translator has it: what comes back is of the old English.
+    (mdir / "U01" / "extra-notes.md").write_text("# Notes\n\nNew text.\n")
+    _return(doc_only_module, tmp_path, capsys, {"KV7015-U01-extra-notes.zh.md": "# 笔记\n\n文字。\n",
+                                                 "KV7015-assignment-1.zh.md": BRIEF_ZH})
+    assert _doc_states(doc_only_module, capsys) == {"KV7015/assignment-1.zh.md": False, "KV7015/U01/extra-notes.md": True}
+    rec = json.loads((mdir / "translation.json").read_text())["documents"]
+    assert not any("sent" in v for v in rec.values()), "a return uses up what was sent"
+
+
+def test_a_backup_carries_the_record_and_a_plain_transfer_is_not_a_send(doc_only_module, tmp_path, capsys):
+    mdir = doc_only_module / "KV7015"
+    code, env = bcn(capsys, "transfer", str(mdir), "--export")
+    assert code == 0 and not (mdir / "translation.json").exists()
+    _return(doc_only_module, tmp_path, capsys, {"KV7015-assignment-1.zh.md": BRIEF_ZH})
+    code, env = bcn(capsys, "transfer", str(doc_only_module), "--export", "--full")
+    assert code == 0, env["diagnostics"]
+    with zipfile.ZipFile(doc_only_module / env["zip"]) as z:
+        assert "state/KV7015/translation.json" in z.namelist()
+    from bcn.commands.transfer import STATE_PATH_RE
+    assert STATE_PATH_RE.fullmatch("KV7015/translation.json")
+    assert STATE_PATH_RE.fullmatch("KV7015/U01/T01/translation.json")
+    assert not STATE_PATH_RE.fullmatch("KV7015/U01/translation.json")
+
+
+def test_a_batch_resending_unchanged_english_does_not_hold_back_a_later_return(doc_only_module, tmp_path, capsys):
+    mdir = doc_only_module / "KV7015"
+    _return(doc_only_module, tmp_path, capsys, {"KV7015-assignment-1.zh.md": BRIEF_ZH})
+    code, env = bcn(capsys, "translation", str(mdir), "--export")  # a topic batch: the brief rides along, unchanged
+    assert code == 0, env["diagnostics"]
+    assert "sent" not in json.loads((mdir / "translation.json").read_text())["documents"]["assignment-1.md"]
+    (mdir / "assignment-1.md").write_text(ASSIGNMENT.replace("One PDF.", "Two PDFs."))
+    assert _doc_states(doc_only_module, capsys) == {"KV7015/assignment-1.zh.md": True}
+    # The new Mandarin, dropped on its own: current at once.
+    _return(doc_only_module, tmp_path, capsys, {"KV7015-assignment-1.zh.md": BRIEF_ZH + "两个。\n"})
+    assert _doc_states(doc_only_module, capsys) == {"KV7015/assignment-1.zh.md": False}
