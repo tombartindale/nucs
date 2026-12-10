@@ -293,7 +293,10 @@ def test_brief_pdf_opens_with_cover_and_outcomes(tree, capsys, monkeypatch):
     page = printed["assignment-1.pdf"]
     assert "module: KV7015" not in page  # front matter never prints
     assert page.index("A proposal</h1>") < page.index("Module Code:") < page.index("What you are asked to do")
-    assert "<td>Test module</td>" in page and "<td>Assignment 1 — A proposal</td>" in page and "<em>Not set</em>" in page
+    assert "<td>Test module</td>" in page and "<td>A proposal</td>" in page and "<em>Not set</em>" in page
+    # One assessment: no "Assignment 1" anywhere, and the title prints once, in the header.
+    assert "Assignment 1" not in page and page.count("A proposal</h1>") == 1
+    assert "KV7015 · Assessment brief" in page
     assert "<strong>LO2</strong> Do the second thing." in page and "Do the first thing" not in page
     assert "DOCPDF_COVER_INCOMPLETE" in [d["code"] for d in env["diagnostics"]]
 

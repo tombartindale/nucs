@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A module's assignment briefs in one place: edit each one (its cover details are in its
+// A module's assessment briefs in one place: edit each one (its cover details are in its
 // front matter), make the PDFs and download them, English and Mandarin. Each PDF opens with
 // the university cover table and ends with the programme's policy text (Admin screen).
 import { computed, ref } from 'vue';
@@ -22,6 +22,8 @@ const briefs = computed(() => docs.value
   .map((d) => ({ ...d, n: Number(ASSIGNMENT_RE.exec(d.path)![1]),
     zh: docs.value.find((z) => z.path === zhPath(d.path) && z.exists) ?? null }))
   .sort((a, b) => a.n - b.n));
+// Most modules have one assessment: number them only when there are more.
+const label = (n: number) => (briefs.value.length > 1 ? `Assessment ${n}` : 'The assessment');
 const nextBrief = computed(() => `${props.module}/assignment-${Math.max(0, ...briefs.value.map((b) => b.n)) + 1}.md`);
 const needPdfs = computed(() => briefs.value.some((b) => [b, b.zh].some((d) => d?.pdf && (!d.pdf.exists || d.pdf.stale))));
 
@@ -47,7 +49,7 @@ async function makePdfs() {
 async function deleteBrief(b: { path: string; n: number; zh: unknown }) {
   const name = b.path.split('/')[1];
   const ok = await confirm({
-    title: `Delete assignment ${b.n}?`,
+    title: `Delete ${label(b.n)}?`,
     ok: 'Delete', danger: true,
     lines: [
       { text: `This removes ${name}${b.zh ? ` and its Mandarin translation, ${zhPath(name)}` : ''}, and their PDFs.`, strong: name },
@@ -60,8 +62,8 @@ async function deleteBrief(b: { path: string; n: number; zh: unknown }) {
     const job = await api<JobSummary>(`/api/moddoc/delete?path=${encodeURIComponent(b.path)}`, { body: {} });
     beacon.trackJob(job);
     const done = await beacon.awaitJob(job.id);
-    if (done.state === 'done') beacon.toast(`Deleted assignment ${b.n}.`);
-    else beacon.toast(`Assignment ${b.n} could not be deleted; see Jobs.`, true);
+    if (done.state === 'done') beacon.toast(`Deleted ${label(b.n)}.`);
+    else beacon.toast(`${label(b.n)} could not be deleted; see Jobs.`, true);
   } catch (e) {
     beacon.toast((e as Error).message, true);
   }
@@ -91,18 +93,18 @@ async function deleteBrief(b: { path: string; n: number; zh: unknown }) {
           :disable="!briefs.length" @click="makePdfs">
           <q-tooltip>Makes any PDF that is missing or out of date</q-tooltip>
         </q-btn>
-        <q-btn outline no-caps icon="add" label="Add assignment brief" :to="`/edit-doc/${nextBrief}`" @click="open = false" />
+        <q-btn outline no-caps icon="add" label="Add assessment brief" :to="`/edit-doc/${nextBrief}`" @click="open = false" />
         <q-chip v-if="needPdfs && !making" dense color="warning" text-color="black" icon="info">Some PDFs need making</q-chip>
       </q-card-section>
 
       <q-separator />
 
-      <q-card-section v-if="!briefs.length" class="text-grey-7">No assignment briefs yet.</q-card-section>
+      <q-card-section v-if="!briefs.length" class="text-grey-7">No assessment briefs yet.</q-card-section>
       <q-list v-else separator>
         <q-item v-for="b in briefs" :key="b.path" class="q-py-md">
           <q-item-section>
             <q-item-label class="row items-center q-gutter-x-sm">
-              <span class="text-subtitle1">Assignment {{ b.n }}</span>
+              <span class="text-subtitle1">{{ label(b.n) }}</span>
               <q-badge v-if="b.errors" color="negative">{{ plural(b.errors, 'error') }}</q-badge>
               <q-badge v-if="b.warnings" color="warning" text-color="black">{{ plural(b.warnings, 'warning') }}</q-badge>
               <q-badge v-if="b.zh?.translation_stale" color="warning" text-color="black" label="Mandarin out of date">

@@ -14,7 +14,7 @@ return_date: 18 December 2026
 return_mechanism: Mark and written feedback on the module Blackboard site
 ---
 
-# Assignment 1 — A research proposal
+# A research proposal
 
 **What you are asked to do.** Write a short proposal that turns a topic of your choice into a
 research question, and explain the design you would use to answer it.

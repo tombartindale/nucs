@@ -62,13 +62,13 @@ RUN CHROME_VERSION=$(python3 -c "import re;print(re.search(r'CHROME_VERSION = \"
     && cd tooling/node \
     && npx --no-install @puppeteer/browsers install "chrome@${CHROME_VERSION}" --path /app/tooling/vendor/chrome
 
-# bcn's dependencies (the [s3] extra) only. bcn itself is not pip-installed: the final
+# bcn's dependencies (pyproject's, plus the [s3] extra) only. bcn itself is not pip-installed: the final
 # image copies the venv as its own layer, so the venv must not change when bcn's code
 # does. Instead a .pth file puts /app/tooling on sys.path (bcn finds its files from
 # __file__, so it runs from source exactly as an editable install did), and bin/bcn is
 # the same launcher pip would write for pyproject's [project.scripts] entry.
 RUN python3 -m venv tooling/.venv \
-    && tooling/.venv/bin/pip install --no-cache-dir -q "boto3>=1.34" \
+    && tooling/.venv/bin/pip install --no-cache-dir -q "markdown-it-py>=3,<5" "boto3>=1.34" \
     && echo /app/tooling > "$(tooling/.venv/bin/python -c 'import sysconfig;print(sysconfig.get_path("purelib"))')/bcn-source.pth" \
     && printf '#!/app/tooling/.venv/bin/python\nimport sys\nfrom bcn.cli import main\nsys.exit(main())\n' > tooling/.venv/bin/bcn \
     && chmod +x tooling/.venv/bin/bcn
