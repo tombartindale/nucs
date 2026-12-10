@@ -101,5 +101,40 @@ def test_an_unfilled_placeholder_is_caught_but_links_are_not():
 def test_links_print_as_links_and_unfilled_ones_as_plain_text():
     from bcn.commands.coursemap import _inline
 
-    assert _inline("See [the guide](https://example.org/a?b=1).") == "See <a href='https://example.org/a?b=1'>the guide</a>."
+    assert _inline("See [the guide](https://example.org/a?b=1).") == 'See <a href="https://example.org/a?b=1">the guide</a>.'
     assert _inline("Found [here](TODO-URL).") == "Found here."
+
+
+def test_document_html_joins_wrapped_lines():
+    from bcn.commands.coursemap import document_html
+    out = document_html("KV7015", """# A proposal
+
+**Asked.** Build
+a strategy.
+
+1. **Audit.** Choose
+   a decision.
+1. **Review.** Judge
+the data.
+
+The
+[Policy](https://x.example) and [draft](TODO-URL)
+sets out how. <script>x</script>
+
+### Declaring AI use""".splitlines(), title="A proposal")
+    assert out.count("A proposal</h1>") == 1  # the header's, not the document's own again
+    assert "<p><strong>Asked.</strong> Build\na strategy.</p>" in out
+    assert "<ol>\n<li><strong>Audit.</strong> Choose\na decision.</li>\n<li><strong>Review.</strong> Judge\nthe data.</li>\n</ol>" in out
+    assert '<a href="https://x.example">Policy</a> and draft\nsets out how.' in out
+    assert "<script>" not in out and "<h3>Declaring AI use</h3>" in out
+
+
+def test_brief_title_drops_assignment_number(tmp_path):
+    from bcn.commands.docpdf import brief_label, brief_title
+    a = tmp_path / "assignment-1.md"
+    a.write_text("# Assignment 1 — Data Strategy Portfolio\n", encoding="utf-8")
+    assert brief_title(a) == "Data Strategy Portfolio"
+    assert brief_label("KV7016", a) == "KV7016 · Assessment brief"
+    (tmp_path / "assignment-2.md").write_text("# Second\n", encoding="utf-8")
+    (tmp_path / "assignment-2.zh.md").write_text("# 第二\n", encoding="utf-8")
+    assert brief_label("KV7016", tmp_path / "assignment-2.zh.md") == "KV7016 · Assessment 2 brief"

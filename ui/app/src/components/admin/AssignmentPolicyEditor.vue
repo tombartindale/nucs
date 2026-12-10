@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The standard policy text bcn docpdf adds to the end of every assignment brief's PDF, in
+// The standard policy text bcn docpdf adds to the end of every assessment brief's PDF, in
 // English and Mandarin. The Mandarin is translated by hand; this flags it when it is missing
 // or older than the English.
 import { computed, onMounted, ref, shallowRef } from 'vue';
@@ -45,7 +45,7 @@ async function save() {
     const other = text.value[l === 'en' ? 'zh' : 'en'];
     await load();
     text.value[l === 'en' ? 'zh' : 'en'] = other;
-    beacon.toast('Policy text saved. Print the assignment briefs again to include it.');
+    beacon.toast('Policy text saved. Print the assessment briefs again to include it.');
   } catch (e) { error.value = (e as Error).message; }
   saving.value = false;
 }
@@ -67,7 +67,7 @@ onMounted(load);
 <template>
   <q-card flat bordered>
     <q-card-section class="row items-center">
-      <div class="text-subtitle1 text-weight-medium">Assignment policy text</div>
+      <div class="text-subtitle1 text-weight-medium">Assessment policy text</div>
       <q-space />
       <q-btn flat dense no-caps icon="download" label="Download English for translation"
         :disable="!policy?.en.text.trim()" @click="downloadEnglish">
@@ -76,7 +76,7 @@ onMounted(load);
       <q-btn flat dense no-caps icon="refresh" label="Reload" :disable="saving" @click="load" />
     </q-card-section>
     <q-card-section class="text-caption text-grey-7 q-pt-none">
-      Added to the end of every assignment brief's PDF, so authors don't copy it into their briefs.
+      Added to the end of every assessment brief's PDF, so authors don't copy it into their briefs.
       Use ## headings, **bold labels**, lists and tables, as in a brief. Leave it empty to add nothing.
     </q-card-section>
     <q-card-section class="q-pt-none">

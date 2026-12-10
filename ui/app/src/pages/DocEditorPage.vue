@@ -59,7 +59,7 @@ const newBrief = /^assignment-(\d+)\.md$/.exec(docName);
 const COVER_KEYS = ['year', 'tutor', 'weighting', 'handout_date', 'handout_mechanism', 'deadline',
   'submission_mechanism', 'format', 'return_date', 'return_mechanism'];
 function briefSkeleton(n: string): string {
-  return `---\nmodule: ${module}\nassignment: ${n}\nlang: en\n${COVER_KEYS.map((k) => `${k}: \n`).join('')}---\n\n# Assignment ${n} — Title\n\n`
+  return `---\nmodule: ${module}\nassignment: ${n}\nlang: en\n${COVER_KEYS.map((k) => `${k}: \n`).join('')}---\n\n# Title\n\n`
     + '**What you are asked to do.** \n\n'
     + '**What you submit.** \n\n'
     + '**How it is judged.**\n\n| Criterion | Adequate | Strong |\n| --- | --- | --- |\n|  |  |  |\n\n'

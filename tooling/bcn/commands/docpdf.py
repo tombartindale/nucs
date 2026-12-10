@@ -26,6 +26,7 @@ matter, the outcomes' text from the course map. An empty cell prints as "Not set
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 from pathlib import Path
 
@@ -107,6 +108,26 @@ def brief_inputs(root: Path, module: str, name: str) -> list[Path]:
             root / module / name.replace(".zh.md", ".md")]
 
 
+ASSIGNMENT_PREFIX = re.compile(r"^(?:assignment|assessment)\s*\d+\s*[—–:.-]?\s*", re.I)
+
+
+def brief_title(src: Path) -> str | None:
+    """A brief's title without an "Assignment 1 — " prefix: most modules have one assessment,
+    and the header says which it is when there are more (brief_label)."""
+    title = module_title(src)
+    if title:
+        title = ASSIGNMENT_PREFIX.sub("", title).strip() or title
+    return title
+
+
+def brief_label(module: str, src: Path) -> str:
+    """The line above a brief's title: "KV7016 · Assessment brief", numbered when the module
+    has more than one."""
+    numbers = {p.name.split(".")[0] for p in src.parent.glob("assignment-*.md")}
+    n = src.name.split(".")[0].removeprefix("assignment-")
+    return f"{module} · Assessment {n} brief" if len(numbers) > 1 else f"{module} · Assessment brief"
+
+
 def _with_cover(body: list[str], mdir: Path, module: str, src: Path, r: TopicResult) -> list[str]:
     """body with the cover table and outcomes put straight after its first heading. Both come
     from the English brief, a Mandarin brief's included."""
@@ -119,7 +140,7 @@ def _with_cover(body: list[str], mdir: Path, module: str, src: Path, r: TopicRes
                                         hint=f"Fill them in in the front matter of {english.name}."))
     cm = load_course_map(mdir)
     brief = english.read_text(encoding="utf-8-sig").splitlines() if english.is_file() else body
-    lines = cover.cover_lines(values, module, module_title(mdir / "course-map.md"), module_title(src), brief, cm.outcomes)
+    lines = cover.cover_lines(values, module, module_title(mdir / "course-map.md"), brief_title(src), brief, cm.outcomes)
     at = next((i + 1 for i, line in enumerate(body) if line.startswith("# ")), 0)
     return body[:at] + [""] + lines + body[at:]
 
@@ -192,8 +213,18 @@ def run(args: argparse.Namespace, env: Envelope, target: Target) -> None:
                         body = _with_cover(body, mdir, m, src, r)
                     if policy_file:
                         body = body + [""] + _body(policy_file.read_text(encoding="utf-8-sig").splitlines())
-                    page_html = document_html(m, body, theme=theme, title=module_title(src), lang=lang)
-                _print(page_html, out, work, tl, f"{m} {rel}")
+                    title = brief_title(src) if policy else module_title(src)
+                    if policy:
+                        # The brief's own H1 ("Assignment 1 — X") gives way to the header's title.
+                        at = next((k for k, line in enumerate(body) if line.startswith("# ")), None)
+                        if at is not None:
+                            body = body[:at] + [f"# {title}"] + body[at + 1:]
+                    page_html = document_html(m, body, theme=theme, title=title, lang=lang,
+                                              label=brief_label(m, src) if policy else None)
+                    footer = f"{m} {title}" if title else f"{m} {rel}"
+                if front_type == "quiz":
+                    footer = f"{m} {quiz.title or rel}"
+                _print(page_html, out, work, tl, footer)
             except Fail as f:
                 r.diagnostics.append(f.diagnostic)
                 r.ok = False

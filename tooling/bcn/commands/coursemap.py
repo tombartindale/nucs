@@ -1,9 +1,7 @@
 """bcn coursemap: the module's course-map.md as a PDF, to share with collaborators.
 
-course-map.md is deliberately plain markdown (see ../coursemap.py): headings, bold
-labels, bullet/numbered lists and pipe tables. This renders exactly that subset
-to styled HTML and prints it with the pinned Chrome (the same tool bcn script
-uses), rather than pulling in a general markdown library. Written to
+Renders the markdown with markdown-it-py (CommonMark, plus tables) to styled HTML and
+prints it with the pinned Chrome (the same tool bcn script uses). Written to
 <module>/build/course-map.pdf; skipped if already newer than course-map.md.
 
 document_html()/quiz_html() below are the same rendering, generalised, for
@@ -18,6 +16,8 @@ import argparse
 import html
 import re
 import shutil
+
+from markdown_it import MarkdownIt
 
 from .. import fsutil, tools
 from ..config import load, load_theme, resolve_theme_name
@@ -40,6 +40,8 @@ header h1 { font-size: 22pt; margin: 4pt 0 6pt; line-height: 1.2; font-weight: v
 header img.logo { display: block; }
 h2 { font-size: 15pt; margin: 20pt 0 8pt; break-after: avoid; page-break-after: avoid; }
 h2:first-of-type { margin-top: 0; }
+h3 { font-size: 12pt; margin: 14pt 0 6pt; break-after: avoid; page-break-after: avoid; }
+main h1 { font-size: 18pt; margin: 24pt 0 10pt; break-after: avoid; page-break-after: avoid; }
 p { font-size: 10.5pt; line-height: 1.5; margin: 0 0 8pt; orphans: 3; widows: 3; }
 strong { font-weight: 700; }
 em { font-style: italic; }
@@ -54,26 +56,33 @@ ol.options .feedback { font-weight: 400; font-style: italic; color: #444; margin
 """
 
 
+_LINK_OK = re.compile(r"^(?:https?://|mailto:)", re.I)
+
+
+def _markdown() -> MarkdownIt:
+    """CommonMark with tables; raw HTML is escaped. A link to anything but http(s) or mailto
+    (such as a TODO-…-URL placeholder not filled in yet) prints as its text alone."""
+    md = MarkdownIt("commonmark", {"html": False}).enable("table")
+
+    def link_open(self, tokens, idx, options, env):
+        ok = _LINK_OK.match(tokens[idx].attrGet("href") or "")
+        env.setdefault("links", []).append(bool(ok))
+        return self.renderToken(tokens, idx, options, env) if ok else ""
+
+    def link_close(self, tokens, idx, options, env):
+        ok = env["links"].pop()
+        return self.renderToken(tokens, idx, options, env) if ok else ""
+
+    md.add_render_rule("link_open", link_open)
+    md.add_render_rule("link_close", link_close)
+    return md
+
+
+MD = _markdown()
+
+
 def _inline(text: str) -> str:
-    s = html.escape(text, quote=False)
-    s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
-    s = re.sub(r"(?<![*\w])\*(?!\s)(.+?)(?<!\s)\*(?![*\w])", r"<em>\1</em>", s)
-    s = re.sub(r"(?<![_\w])_(?!\s)(.+?)(?<!\s)_(?![_\w])", r"<em>\1</em>", s)
-    # [text](url): a live link for http(s)/mailto, just the text for anything else (such as a
-    # placeholder address not filled in yet), so the raw markdown never reaches the page.
-    s = re.sub(r"\[([^\]]+)\]\(((?:https?://|mailto:)[^)\s]+)\)", r"<a href='\2'>\1</a>", s)
-    s = re.sub(r"\[([^\]]+)\]\([^)\s]*\)", r"\1", s)
-    return s
-
-
-def _table(rows: list[str]) -> str:
-    cells = [[c.strip() for c in r.strip().strip("|").split("|")] for r in rows]
-    head, body = cells[0], cells[2:]  # row 1 is the separator
-    out = ["<table><thead><tr>"] + [f"<th>{_inline(c)}</th>" for c in head] + ["</tr></thead><tbody>"]
-    for r in body:
-        out.append("<tr>" + "".join(f"<td>{_inline(c)}</td>" for c in r) + "</tr>")
-    out.append("</tbody></table>")
-    return "".join(out)
+    return MD.renderInline(text, {})
 
 
 def coursemap_html(module: str, title: str | None, lines: list[str], theme=None) -> str:
@@ -81,66 +90,27 @@ def coursemap_html(module: str, title: str | None, lines: list[str], theme=None)
 
 
 def document_html(module: str, lines: list[str], theme=None, heading: str | None = None, title: str | None = None,
-                  lang: str = "en") -> str:
-    """Plain markdown (headings, bold labels, bullet/numbered lists, pipe tables) rendered to a
-    styled, printable HTML page — shared by bcn coursemap (course-map.md) and bcn docpdf
+                  lang: str = "en", label: str | None = None) -> str:
+    """Markdown (CommonMark plus tables) rendered to a styled, printable HTML page — shared by bcn coursemap (course-map.md) and bcn docpdf
     (assignment-N.md, a task's activity.md). heading is a generic label shown before an em
     dash and the title ("Course map — KV7015"); pass heading=None for a document whose own
     first-level heading is already a complete, self-describing title (an assignment brief,
-    say "Assignment 1: A research proposal") rather than a label needing a subject appended."""
-    parts: list[str] = []
-    i, n = 0, len(lines)
-    list_tag: str | None = None
-    while i < n:
-        line = lines[i]
-        stripped = line.strip()
-        if not stripped:
-            i += 1
-            continue
-        m = re.match(r"^(#{1,2})\s+(.*)$", stripped)
-        if m:
-            if list_tag:
-                parts.append(f"</{list_tag}>")
-                list_tag = None
-            level = len(m.group(1))
-            if level == 1:
-                parts.append(f"<h1>{_inline(m.group(2))}</h1>")
-            else:
-                parts.append(f"<h2>{_inline(m.group(2))}</h2>")
-            i += 1
-            continue
-        if stripped.startswith("|"):
-            j = i
-            while j < n and lines[j].strip().startswith("|"):
-                j += 1
-            if list_tag:
-                parts.append(f"</{list_tag}>")
-                list_tag = None
-            parts.append(_table([lines[k].strip() for k in range(i, j)]))
-            i = j
-            continue
-        item = re.match(r"^([-*]|\d+\.)\s+(.*)$", stripped)
-        if item:
-            tag = "ol" if item.group(1)[0].isdigit() else "ul"
-            if list_tag != tag:
-                if list_tag:
-                    parts.append(f"</{list_tag}>")
-                parts.append(f"<{tag}>")
-                list_tag = tag
-            parts.append(f"<li>{_inline(item.group(2))}</li>")
-            i += 1
-            continue
-        if list_tag:
-            parts.append(f"</{list_tag}>")
-            list_tag = None
-        parts.append(f"<p>{_inline(stripped)}</p>")
-        i += 1
-    if list_tag:
-        parts.append(f"</{list_tag}>")
-    return _page(module, heading, title, "".join(parts), theme, lang)
+    say "A research proposal") rather than a label needing a subject appended."""
+    body = list(lines)
+    if heading is None and title:
+        # The page header already shows the title: don't print the document's own H1 again.
+        at = next((k for k, line in enumerate(body) if line.strip()), None)
+        if at is not None and re.match(r"^#\s+", body[at].strip()) and _strip_heading(body[at]) == title:
+            del body[at]
+    return _page(module, heading, title, MD.render("\n".join(body), {}), theme, lang, label)
 
 
-def _page(module: str, heading: str | None, title: str | None, body: str, theme=None, lang: str = "en") -> str:
+def _strip_heading(line: str) -> str:
+    return re.sub(r"^#{1,6}\s+", "", line.strip()).strip()
+
+
+def _page(module: str, heading: str | None, title: str | None, body: str, theme=None, lang: str = "en",
+          label: str | None = None) -> str:
     """The HTML page shell (doctype, head, header with id/title/logo) around already-built
     body HTML — shared by document_html and quiz_html, which differ only in how they turn
     their source (plain markdown, or a parsed Quiz) into that body."""
@@ -155,9 +125,9 @@ def _page(module: str, heading: str | None, title: str | None, body: str, theme=
     h1 = f"{html.escape(heading)}{' — ' + html.escape(title) if title else ''}" if heading else html.escape(title or module)
     return (f"<!doctype html><html lang='{lang}'><head><meta charset='utf-8'><title>{html.escape(page_title)}</title>"
             f"<style>{CSS}{theme_css}</style></head><body>"
-            f"<header><div class='row'><div><div class='id'>{html.escape(module)}</div>"
+            f"<header><div class='row'><div><div class='id'>{html.escape(label or module)}</div>"
             f"<h1>{h1}</h1></div>{logo}</div></header>"
-            + body + "</body></html>")
+            f"<main>{body}</main></body></html>")
 
 
 def quiz_html(quiz, module: str, title: str | None, theme=None, lang: str = "en") -> str:

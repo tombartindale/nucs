@@ -14,7 +14,7 @@ return_date:
 return_mechanism:
 ---
 
-# Assignment 1 — Question and method
+# Question and method
 
 **What you are asked to do.** State the research question you propose to
 investigate and the method you would use to answer it, and explain why that

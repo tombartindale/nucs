@@ -240,6 +240,9 @@ weighting and word count come from the descriptor. If what they told you in
 stage one contradicts it, flag the contradiction rather than resolving it.
 
 Each brief contains:
+- A first-level heading that is the assessment's own title ("# A research
+  proposal"), not "Assignment 1": most modules have one assessment, and the
+  printed brief numbers them itself when there are more.
 - What the student is asked to do, in plain instruction, not a restated outcome.
 - What they submit: form, approximate length, and how.
 - How it is judged: the criteria, with what separates a strong submission from
