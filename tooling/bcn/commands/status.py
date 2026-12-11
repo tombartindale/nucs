@@ -24,6 +24,7 @@ from ..quiz import parse_quiz
 from ..media import probe
 from ..state import STAGES, TopicState, all_topics, module_context
 from ..tree import EXTRA_DOC_RE, Target, Topic
+from .coursemap import RENDERER_FILES
 from .docpdf import activity_pdf_path, assignment_pdf_path, brief_inputs, reading_list_pdf_path
 from .qti import package_path
 from .project import status_of as project_status
@@ -273,7 +274,7 @@ def _doc_pdf(root: Path, module: str, rel: str) -> dict[str, Any] | None:
     """For course-map.md, an assignment brief, a unit activity, or the published reading
     list: its printed PDF (bcn coursemap / bcn docpdf), if made."""
     src = root / module / rel
-    inputs = [src]
+    inputs = [src, *RENDERER_FILES]  # reprinted after a change in how documents print
     name = rel.rsplit("/", 1)[-1]
     if rel == "course-map.md":
         out = root / module / "build" / "course-map.pdf"

@@ -16,6 +16,7 @@ import argparse
 import html
 import re
 import shutil
+from pathlib import Path
 
 from markdown_it import MarkdownIt
 
@@ -79,6 +80,11 @@ def _markdown() -> MarkdownIt:
 
 
 MD = _markdown()
+
+# The code that shapes a printed document: a PDF older than any of these is out of date, so a
+# change in how documents print (or a new image) reprints them without --force.
+RENDERER_FILES = [Path(__file__), Path(__file__).with_name("docpdf.py"), Path(__file__).parent.parent / "cover.py",
+                  tools.NODE_DIR / "print.mjs"]
 
 
 def _inline(text: str) -> str:
@@ -173,7 +179,7 @@ def run(args: argparse.Namespace, env: Envelope, target: Target) -> None:
             r.ok = False
             env.results.append(r)
             continue
-        if not args.force and fsutil.is_fresh([out], [src, *theme.files(), *theme.document_media()]):
+        if not args.force and fsutil.is_fresh([out], [src, *RENDERER_FILES, *theme.files(), *theme.document_media()]):
             r.skipped = True
             r.extra["pdf"] = str(out.relative_to(target.root))
             env.results.append(r)
