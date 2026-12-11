@@ -19,8 +19,11 @@ HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 OUTSTANDING_DONE = {"delivered", "done", "received", "complete", "closed"}
 # A unit's reading paragraph: "**Reading.** <free text>", alongside Overview/Recording/
 # Interactive element paragraphs that already appear between a unit heading and its topic
-# table. Free text, not a citation format bcn can validate — see read_unit_reading().
+# table. Free text, not a citation format bcn can validate — see _unit_paragraph().
 READING_RE = re.compile(r"^\*\*Reading\.?\*\*\s*(.*)$", re.IGNORECASE)
+# The unit's other labelled paragraphs, kept for bcn overview's student-facing summary.
+OVERVIEW_RE = re.compile(r"^\*\*Overview\.?\*\*\s*(.*)$", re.IGNORECASE)
+INTERACTIVE_RE = re.compile(r"^\*\*Interactive element\.?\*\*\s*(.*)$", re.IGNORECASE)
 # Who is speaking, for compose's name tag: "**Speaker.** Dr Jane Smith, Associate Professor, ..."
 # Above the first unit it covers the whole module; inside a unit it overrides that for the
 # unit's topics. "**Speaker (zh).**" gives the Mandarin text. The first comma separates the
@@ -49,6 +52,8 @@ class CourseMap:
     units: dict[str, str] = field(default_factory=dict)
     topics: list[MapTopic] = field(default_factory=list)
     readings: dict[str, str] = field(default_factory=dict)  # unit -> its Reading paragraph, verbatim
+    overviews: dict[str, str] = field(default_factory=dict)  # unit -> its Overview paragraph, verbatim
+    interactives: dict[str, str] = field(default_factory=dict)  # unit -> its Interactive element paragraph, verbatim
     speakers: dict[str, dict[str, str]] = field(default_factory=dict)  # unit ("" = the module) -> lang -> Speaker text
     diagnostics: list[Diagnostic] = field(default_factory=list)
 
@@ -101,9 +106,15 @@ LABEL_RE = re.compile(r"^\s*\*\*(.+?)[.:]?\*\*[.:]?(\s|$)")
 def _check_headings(lines: list[str], required: list[str], rel: str, diags: list[Diagnostic]) -> None:
     present = {h[2].strip().lower() for h in _headings(lines)}
     present |= {m.group(1).strip().lower() for line in lines if (m := LABEL_RE.match(line))}
-    for want in required:
-        if not any(p == want.lower() or p.endswith(" " + want.lower()) for p in present):
-            diags.append(Diagnostic("DOC_HEADING_MISSING", f"{rel} has no '{want}' section.", file=rel,
+    for entry in required:
+        # "A|B": the section may be called either (the first is the one asked for).
+        names = [n.strip() for n in entry.split("|") if n.strip()]
+        if not names:
+            continue
+        if not any(p == n.lower() or p.endswith(" " + n.lower()) for n in names for p in present):
+            want = names[0]
+            also = f" (or '{names[1]}')" if len(names) == 2 else (f" (or one of: {', '.join(names[1:])})" if len(names) > 2 else "")
+            diags.append(Diagnostic("DOC_HEADING_MISSING", f"{rel} has no '{want}' section{also}.", file=rel,
                                     hint=f"Add it as a bold label at the start of a paragraph ('**{want}.** ...') or as a heading ('## {want}')."))
 
 
@@ -152,9 +163,9 @@ def load_course_map(module_dir: Path, required_headings: list[str] | None = None
                 if unit in cm.units:
                     cm.diagnostics.append(Diagnostic("DOC_DUPLICATE_ID", f"Unit {unit} is listed twice.", file=rel, line=i + 1))
                 cm.units[unit] = title
-                reading = _unit_reading(lines, i + 1)
-                if reading:
-                    cm.readings[unit] = reading
+                for store, rx in ((cm.readings, READING_RE), (cm.overviews, OVERVIEW_RE), (cm.interactives, INTERACTIVE_RE)):
+                    if para := _unit_paragraph(lines, i + 1, rx):
+                        store[unit] = para
                 for ln, cells in _table_rows(lines, i + 1):
                     _map_row(cm, unit, cells, ln, rel)
                 continue
@@ -197,13 +208,14 @@ def _unit_heading(text: str) -> tuple[str | None, str]:
     return None, ""
 
 
-def _unit_reading(lines: list[str], start: int) -> str:
-    """The unit's '**Reading.** ...' paragraph, if it has one — scanned from just after the
-    unit heading up to the next heading (so it never bleeds into the following unit)."""
+def _unit_paragraph(lines: list[str], start: int, rx: re.Pattern) -> str:
+    """The unit's labelled paragraph ('**Reading.** ...' and so on), if it has one — scanned
+    from just after the unit heading up to the next heading (so it never bleeds into the
+    following unit)."""
     for line in lines[start:]:
         if HEADING_RE.match(line):
             break
-        m = READING_RE.match(line.strip())
+        m = rx.match(line.strip())
         if m:
             return m.group(1).strip()
     return ""

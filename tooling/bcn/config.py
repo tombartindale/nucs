@@ -75,8 +75,10 @@ DEFAULTS: dict[str, Any] = {
         "activity_headings": [],
         "activity_types": ["quiz", "task"],
         # The sections of the Project's assignment-brief.md template (authoring/templates/),
-        # written there as bold labels; a heading of the same name counts too.
-        "assignment_headings": ["What you are asked to do", "What you submit", "Marking criteria",
+        # written there as bold labels; a heading of the same name counts too. "A|B" accepts
+        # either name: a brief in components states its criteria under each component, after
+        # a "How marking works" section on the bands, rather than in one Marking criteria table.
+        "assignment_headings": ["What you are asked to do", "What you submit", "Marking criteria|How marking works",
                                 "Outcomes addressed", "Before attempting this",
                                 "Acceptable AI use", "Rationale", "Disclosure requirement"],
         # Required headings for the Mandarin translation of an activity/assignment. Empty by
