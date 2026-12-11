@@ -245,14 +245,14 @@ Each brief contains:
   printed brief numbers them itself when there are more.
 - What the student is asked to do, in plain instruction, not a restated outcome.
 - What they submit: form, approximate length, and how.
-- How it is judged: the criteria, with what separates a strong submission from
+- Marking criteria: each criterion, with what separates a strong submission from
   an adequate one. Use their answer from stage one about what good looks like.
 - Which learning outcomes it addresses.
 - Which units a student needs to have completed before attempting it.
 - Acceptable AI use: exactly one of "No AI use permitted", "Any AI use permitted
   (except the prohibited uses in the AI principles)", or "AI use permitted under
   the following conditions". Only for the last, keep the template's two tables and
-  tick each permitted use with ✓; ask the module leader which uses to permit
+  answer every use Yes or No (words, not ✓ or ✘); ask the module leader which uses to permit
   rather than guessing, and add rows for any other use they name.
 - Rationale: why those uses are permitted and others are not, tied to the
   outcomes the assignment assesses.

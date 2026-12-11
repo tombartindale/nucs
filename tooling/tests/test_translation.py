@@ -16,7 +16,7 @@ ASSIGNMENT = """# Assignment 1: A research proposal
 
 **What you submit.** One PDF.
 
-**How it is judged.** Clarity of the question.
+**Marking criteria.** Clarity of the question.
 
 **Outcomes addressed.** LO1
 

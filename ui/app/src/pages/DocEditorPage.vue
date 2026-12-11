@@ -62,12 +62,12 @@ function briefSkeleton(n: string): string {
   return `---\nmodule: ${module}\nassignment: ${n}\nlang: en\n${COVER_KEYS.map((k) => `${k}: \n`).join('')}---\n\n# Title\n\n`
     + '**What you are asked to do.** \n\n'
     + '**What you submit.** \n\n'
-    + '**How it is judged.**\n\n| Criterion | Adequate | Strong |\n| --- | --- | --- |\n|  |  |  |\n\n'
+    + '**Marking criteria.**\n\n| Criterion | Adequate | Strong |\n| --- | --- | --- |\n|  |  |  |\n\n'
     + '**Outcomes addressed.** \n\n'
     + '**Before attempting this.** \n\n'
     + '**Acceptable AI use.** AI use permitted under the following conditions.\n\n'
-    + '| Preparing your work (not part of what you submit) | Permitted |\n| --- | --- |\n|  |  |\n\n'
-    + '| Work included in your submission | Permitted |\n| --- | --- |\n|  |  |\n\n'
+    + '| Preparing your work (not part of what you submit) | Permitted |\n| --- | --- |\n|  | Yes or No |\n\n'
+    + '| Work included in your submission | Permitted |\n| --- | --- |\n|  | Yes or No |\n\n'
     + '**Rationale.** \n\n'
     + '**Disclosure requirement.** \n';
 }
