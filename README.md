@@ -35,6 +35,7 @@ bcn validate|render|script|bumpers|cues|subtitles|compose|package|qa|status <pat
 bcn show|diagnostics|review|intake|translation <path> ...   # used by the UI; see --help
 bcn qti <unit|module|activity.md> [--force]                  # unit quizzes as QTI 2.1 packages for an LMS
 bcn coursemap|docpdf|readinglist <module|unit|root> [--force] # course map / assignment-N.md and activity.md / reading list, as PDF(s)
+bcn overview <module|root> [--force]                          # student-facing module overview from the course map → extra-module-overview.md (for translation)
 bcn schema <tool> | bcn codes | bcn doctor
 ```
 

@@ -73,6 +73,8 @@ CODES: dict[str, tuple[str, str]] = {
     "DOC_MODULE_REFERENCE": ("error", "A module document refers to another module, or assumes an order modules are taken in."),
     "DOC_TOPIC_NOT_IN_MAP": ("error", "A topic is not listed in the course map."),
     "READINGLIST_EMPTY": ("info", "No unit in the course map has a Reading paragraph."),
+    "OVERVIEW_EMPTY": ("info", "The course map has no unit sections to summarise in the module overview."),
+    "OVERVIEW_EXISTS": ("info", "The module overview (extra-module-overview.md) already exists and was not replaced; --force replaces it."),
     "DOCPDF_NOTHING": ("info", "No assignment, activity or published reading list was found in scope."),
     "DOCPDF_COVER_INCOMPLETE": ("warn", "An assignment brief's cover has empty cells, printed as Not set: its front matter is missing them."),
     "DOCPDF_POLICY_UNTRANSLATED": ("warn", "A Mandarin assignment brief ends with the English policy text, because assignment-policy.zh.md does not exist."),
