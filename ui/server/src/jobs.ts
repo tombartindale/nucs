@@ -18,7 +18,7 @@ export const STALL_MS = 10_000;
 
 // What the browser may ask for. Anything else is refused.
 export const COMMANDS = new Set(['validate', 'render', 'script', 'bumpers', 'cues', 'caption', 'subtitles', 'compose', 'package', 'qa',
-  'review', 'intake', 'translation', 'transfer', 'sync', 'ack', 'mark', 'edit', 'docedit', 'qti', 'coursemap', 'docpdf', 'readinglist', 'project', 'media', 'diagram']);
+  'review', 'intake', 'translation', 'transfer', 'sync', 'ack', 'mark', 'edit', 'docedit', 'qti', 'coursemap', 'docpdf', 'readinglist', 'overview', 'project', 'media', 'diagram']);
 export const FLAG_ARGS = ['force', 'no_bumpers', 'draft', 'dump_narration', 'accept', 'clear', 'applied', 'dry_run', 'export', 'pull', 'push', 'media', 'slides', 'handouts', 'nested', 'full', 'init', 'replace', 'delete'];
 export const VALUE_ARGS: Record<string, RegExp> = {
   // bcn transfer --export: what goes in the zip (bcn/handover.py's part ids, each optionally

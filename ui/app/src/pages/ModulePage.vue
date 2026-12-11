@@ -315,6 +315,27 @@ const extrasTranslated = computed(() => extras.value.filter((x) => x.translated)
 const zhPath = (path: string) => path.replace(/\.md$/, '.zh.md');
 const fileName = (path: string) => path.split('/').slice(1).join('-');
 
+// The student-facing module overview: bcn overview drafts it from the module map as an
+// additional document, extra-module-overview.md, so it goes out for translation like any
+// other. It is edited by hand once it is there, so replacing it asks first (the replaced
+// version is kept in .history/).
+const overviewPath = computed(() => `${props.module}/extra-module-overview.md`);
+const overviewExists = computed(() => extras.value.some((x) => x.path === overviewPath.value));
+async function draftOverview() {
+  if (overviewExists.value && !(await confirm({
+    title: `Replace the module overview for ${props.module}?`,
+    lines: [
+      `This replaces ${overviewPath.value} with a fresh draft from the module map, losing any edits made to it. The current version is kept in a .history folder next to it.`,
+      'If it has been translated, the Mandarin is then marked out of date.',
+    ],
+    ok: 'Replace', danger: true,
+  }))) return;
+  const job = await beacon.runJob('overview', [props.module], overviewExists.value ? { force: true } : {});
+  const result = await beacon.awaitJob(job.id);
+  if (result.state === 'done') beacon.toast(`Module overview drafted as ${overviewPath.value}.`);
+  else beacon.toast('The module overview could not be drafted; see Jobs.', true);
+}
+
 
 const briefCount = computed(() => (m.value?.documents || []).filter((d) => /\/assignment-\d+\.md$/.test(d.path) && d.exists).length);
 const assessmentsOpen = ref(route.query.assessments === '1');
@@ -482,9 +503,17 @@ async function sendReminder() {
           @click="assessmentsOpen = true">
           <q-tooltip>Edit the assignment briefs, make their PDFs and download them</q-tooltip>
         </q-btn>
-        <q-btn-dropdown v-if="extras.length" outline dense no-caps icon="description"
-          :label="`Additional documents · ${extrasTranslated} of ${extras.length} translated`">
+        <q-btn-dropdown v-if="extras.length || moduleMap?.exists" outline dense no-caps icon="description"
+          :label="extras.length ? `Additional documents · ${extrasTranslated} of ${extras.length} translated` : 'Additional documents'">
           <q-list dense style="min-width: 320px">
+            <q-item v-if="moduleMap?.exists" clickable v-close-popup @click="draftOverview">
+              <q-item-section avatar><q-icon name="auto_awesome_motion" color="primary" /></q-item-section>
+              <q-item-section>
+                <q-item-label>{{ overviewExists ? 'Redraft module overview' : 'Draft module overview' }}</q-item-label>
+                <q-item-label caption>A student-facing overview from the module map, as extra-module-overview.md</q-item-label>
+              </q-item-section>
+            </q-item>
+            <q-separator v-if="moduleMap?.exists && extras.length" />
             <template v-for="x in extras" :key="x.path">
               <q-item-label header class="row items-center no-wrap q-gutter-x-xs">
                 <q-icon :name="x.translated ? 'check_circle' : 'radio_button_unchecked'" :color="x.translated ? 'positive' : 'grey-5'" size="16px" />

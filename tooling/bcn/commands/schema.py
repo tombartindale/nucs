@@ -101,6 +101,7 @@ RESULT_EXTRAS: dict[str, dict[str, Any]] = {
             "package": _str_or_null},
     "coursemap": {"pdf": _str_or_null},
     "readinglist": {"path": {"type": "string"}, "units": {"type": "integer"}, "entries": {"type": "integer"}},
+    "overview": {"path": {"type": "string"}, "units": {"type": "integer"}},
     "diagram": {"diagrams": {"type": "array"}, "other_images": {"type": "array", "items": {"type": "string"}},
                 "diagrams_md": _str_or_null, "image": {"type": "string"}, "svg": {"type": "string"},
                 "words": {"type": "array", "items": {"type": "string"}}, "rewritten": {"type": "array", "items": {"type": "string"}},
