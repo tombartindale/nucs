@@ -247,6 +247,8 @@ Each brief contains:
 - What they submit: form, approximate length, and how.
 - Marking criteria: each criterion, with what separates a strong submission from
   an adequate one. Use their answer from stage one about what good looks like.
+  An assessment in several components may instead have a "How marking works"
+  section (the mark bands), then each component's own criteria and marks.
 - Which learning outcomes it addresses.
 - Which units a student needs to have completed before attempting it.
 - Acceptable AI use: exactly one of "No AI use permitted", "Any AI use permitted

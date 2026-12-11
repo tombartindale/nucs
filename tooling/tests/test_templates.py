@@ -31,7 +31,7 @@ def test_a_brief_missing_a_section_is_caught_whether_written_as_labels_or_headin
     assert not any("What you submit" in m for m in missing)
 
     headings = tmp_path / "headings.md"
-    headings.write_text("# Assignment 1\n\n" + "".join(f"## {h}\n\nText.\n\n" for h in required))
+    headings.write_text("# Assignment 1\n\n" + "".join(f"## {h.split('|')[0]}\n\nText.\n\n" for h in required))
     assert "DOC_HEADING_MISSING" not in codes(validate_doc(headings, "a.md", required, {}))
 
     # Bold text inside a paragraph is not a section label.
@@ -141,3 +141,25 @@ def test_brief_title_drops_assignment_number(tmp_path):
     (tmp_path / "assignment-2.md").write_text("# Second\n", encoding="utf-8")
     (tmp_path / "assignment-2.zh.md").write_text("# 第二\n", encoding="utf-8")
     assert brief_label("KV7016", tmp_path / "assignment-2.zh.md") == "KV7016 · Assessment 2 brief"
+
+
+def test_a_brief_in_components_passes_the_checks():
+    """A finalised brief (KV7016's structure): ## sections, criteria under each component
+    after "### How marking works" rather than one Marking criteria table, Yes/No uses."""
+    from bcn import cover
+    from bcn.config import DEFAULTS
+    from bcn.coursemap import validate_assignment, validate_doc
+
+    p = Path(__file__).parent / "fixtures" / "component-brief.md"
+    lines = p.read_text(encoding="utf-8").splitlines()
+    outcomes = {f"LO{i}": "x" for i in range(1, 6)}
+    diags = (validate_doc(p, "KV7016/assignment-1.md", DEFAULTS["documents"]["assignment_headings"], outcomes)
+             + validate_assignment(lines, "KV7016/assignment-1.md", "en") + cover.validate(lines, "KV7016/assignment-1.md"))
+    assert [d.code for d in diags] == ["DOC_DETAILS_MISSING"]  # only the dates not set yet
+    assert cover._addressed(lines) == ["LO1", "LO2", "LO3", "LO4", "LO5"]
+
+    # Without either name, the message offers both.
+    bare = [ln for ln in lines if "How marking works" not in ln]
+    missing = [d for d in validate_doc(p, "a.md", ["Marking criteria|How marking works"], outcomes, text="\n".join(bare))
+               if d.code == "DOC_HEADING_MISSING"]
+    assert len(missing) == 1 and "'Marking criteria' section (or 'How marking works')" in missing[0].message
