@@ -21,7 +21,7 @@ research question, and explain the design you would use to answer it.
 
 **What you submit.** One PDF of approximately 1,000 words.
 
-**How it is judged.**
+**Marking criteria.**
 
 | Criterion | Adequate | Strong |
 | --- | --- | --- |
@@ -36,15 +36,15 @@ research question, and explain the design you would use to answer it.
 
 | Preparing your work (not part of what you submit) | Permitted |
 | --- | --- |
-| Brainstorming or generating initial ideas | ✓ |
-| Explaining concepts or subject knowledge | ✓ |
-| Summarising articles or other readings | |
+| Brainstorming or generating initial ideas | Yes |
+| Explaining concepts or subject knowledge | Yes |
+| Summarising articles or other readings | No |
 
 | Work included in your submission | Permitted |
 | --- | --- |
-| Checking grammar, spelling, or punctuation | ✓ |
-| Generating text that you include in your submission | |
-| Generating or refining your argument or line of reasoning | |
+| Checking grammar, spelling, or punctuation | Yes |
+| Generating text that you include in your submission | No |
+| Generating or refining your argument or line of reasoning | No |
 
 **Rationale.** The assignment assesses your own reasoning about a question and a
 method (LO1, LO2), so AI may help you prepare but not argue for you.

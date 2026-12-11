@@ -77,7 +77,7 @@ def test_acceptable_ai_use_must_pick_one_option_and_match_its_table():
     def check(body: str, lang: str = "en"):
         return [(d.code, d.level) for d in validate_assignment(("# A\n\n" + body).splitlines(), "a.md", lang)]
 
-    table = "\n\n| Use | Permitted |\n| --- | --- |\n| Ideas | ✓ |\n\n**Rationale.** Because.\n"
+    table = "\n\n| Use | Permitted |\n| --- | --- |\n| Ideas | Yes |\n| Code | No |\n\n**Rationale.** Because.\n"
     assert check("**Acceptable AI use.** AI use permitted under the following conditions." + table) == []
     assert check("**Acceptable AI use.** No AI use permitted.\n\n**Rationale.** Because.\n") == []
     assert check("**Acceptable AI use.** AI use permitted under the following conditions.\n\n**Rationale.** x\n") == [("DOC_AI_USE_OPTION", "error")]
@@ -85,7 +85,10 @@ def test_acceptable_ai_use_must_pick_one_option_and_match_its_table():
     assert check("**Acceptable AI use.** Up to you.\n") == [("DOC_AI_USE_OPTION", "error")]
     assert check("**Acceptable AI use.** No AI use permitted. Any AI use permitted.\n") == [("DOC_AI_USE_OPTION", "error")]
     # The table of uses belongs to the section; the next label ends it.
-    assert check("**Acceptable AI use.** No AI use permitted.\n\n**How it is judged.**" + table) == []
+    assert check("**Acceptable AI use.** No AI use permitted.\n\n**Marking criteria.**" + table) == []
+    # Every use is answered Yes or No: not a symbol, not blank. An italic sub-heading row is fine.
+    marked = "**Acceptable AI use.** AI use permitted under the following conditions.\n\n| Use | Permitted |\n| --- | --- |\n"
+    assert check(marked + "| *Preparing* | |\n| Ideas | Yes |\n| Code | ✘ |\n| Data | |\n") == [("DOC_AI_USE_VALUE", "error")] * 2
     # A translation words the options its own way; only placeholders are checked.
     assert check("**Acceptable AI use.** 不允许。\n", lang="zh") == []
 

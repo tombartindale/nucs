@@ -76,7 +76,7 @@ DEFAULTS: dict[str, Any] = {
         "activity_types": ["quiz", "task"],
         # The sections of the Project's assignment-brief.md template (authoring/templates/),
         # written there as bold labels; a heading of the same name counts too.
-        "assignment_headings": ["What you are asked to do", "What you submit", "How it is judged",
+        "assignment_headings": ["What you are asked to do", "What you submit", "Marking criteria",
                                 "Outcomes addressed", "Before attempting this",
                                 "Acceptable AI use", "Rationale", "Disclosure requirement"],
         # Required headings for the Mandarin translation of an activity/assignment. Empty by

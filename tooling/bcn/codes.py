@@ -66,6 +66,7 @@ CODES: dict[str, tuple[str, str]] = {
     "DOC_DETAILS_MISSING": ("warn", "An assignment brief's front matter is missing some of its cover's details."),
     "DOC_PLACEHOLDER": ("error", "An assignment brief still has a [bracketed] template placeholder."),
     "DOC_AI_USE_OPTION": ("error", "An assignment brief's Acceptable AI use section does not pick exactly one option, or its table does not match it."),
+    "DOC_AI_USE_VALUE": ("error", "A use in an assignment brief's table of permitted AI uses is not answered Yes or No."),
     "DOC_ID_FORMAT": ("error", "A unit, topic or outcome id is malformed."),
     "DOC_OUTCOME_UNKNOWN": ("error", "A document references a learning outcome not in the course map."),
     "DOC_DUPLICATE_ID": ("error", "An id appears more than once."),

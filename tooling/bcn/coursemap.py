@@ -355,11 +355,37 @@ def _section(lines: list[str], label: str) -> tuple[int, list[str]] | None:
     return (start, lines[start:]) if start is not None else None
 
 
+PERMITTED_VALUES = ("Yes", "No")
+
+
+def _permitted_values(body: list[str], start: int, rel: str) -> list[Diagnostic]:
+    """Each use in the table of permitted AI uses answered Yes or No: a symbol (✓, ✘) is
+    ambiguous to a student and may not exist in the theme's font. Header and separator rows,
+    and a sub-heading row (its first cell in *italics*, the second empty), are skipped."""
+    out: list[Diagnostic] = []
+    for k, line in enumerate(body):
+        s = line.strip()
+        if not s.startswith("|"):
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        prev = body[k - 1].strip() if k else ""
+        nxt = body[k + 1].strip() if k + 1 < len(body) else ""
+        if re.fullmatch(r"[\s|:-]+", s) or (re.fullmatch(r"[\s|:-]+", nxt) and not prev.startswith("|")):
+            continue  # separator, or the header above it
+        if len(cells) < 2 or re.fullmatch(r"([*_]).+\1", cells[0]) and not cells[-1]:
+            continue
+        if cells[-1] not in PERMITTED_VALUES:
+            out.append(Diagnostic("DOC_AI_USE_VALUE", f"{rel}: '{cells[0]}' is marked '{cells[-1]}' in the table of permitted AI uses; "
+                                  "use Yes or No.", file=rel, line=start + k + 1,
+                                  hint="Answer every use Yes or No, so students can't misread it."))
+    return out
+
+
 def validate_assignment(lines: list[str], rel: str, lang: str) -> list[Diagnostic]:
     """An assignment brief's own checks, beyond its headings: no template placeholder left
     unfilled, and (English only: a translation words the options its own way) an Acceptable
     AI use section that picks exactly one option, with its table of uses only under
-    "AI use permitted under the following conditions"."""
+    "AI use permitted under the following conditions", each use answered Yes or No."""
     diags: list[Diagnostic] = []
     for i, line in enumerate(lines):
         for ph in PLACEHOLDER_RE.findall(line):
@@ -382,6 +408,8 @@ def validate_assignment(lines: list[str], rel: str, lang: str) -> list[Diagnosti
         if chosen[0] == "conditions" and not has_table:
             diags.append(Diagnostic("DOC_AI_USE_OPTION", f"{rel} permits AI use under conditions but has no table of the permitted uses.",
                                     file=rel, line=start + 1))
+        elif chosen[0] == "conditions":
+            diags += _permitted_values(body, start, rel)
         elif chosen[0] != "conditions" and has_table:
             diags.append(Diagnostic("DOC_AI_USE_OPTION", f"{rel} has a table of permitted AI uses, which only applies under conditions; delete it.",
                                     file=rel, line=start + 1, level="warn"))
