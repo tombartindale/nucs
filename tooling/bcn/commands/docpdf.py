@@ -37,7 +37,7 @@ from ..envelope import Diagnostic, Envelope, Fail, TopicResult
 from ..progress import run as run_proc
 from ..quiz import parse_quiz
 from ..tree import Target
-from .coursemap import document_html, quiz_html
+from .coursemap import RENDERER_FILES, document_html, quiz_html
 
 HELP = "assignment briefs, unit activities and the published reading list as PDFs"
 
@@ -190,7 +190,7 @@ def run(args: argparse.Namespace, env: Envelope, target: Target) -> None:
             policy_file, warning = policy_for(target.root, lang) if policy else (None, None)
             if warning:
                 r.diagnostics.append(warning)
-            inputs = [src, *theme.files(), *theme.document_media()]
+            inputs = [src, *RENDERER_FILES, *theme.files(), *theme.document_media()]
             if policy:
                 # Both languages count: a Mandarin brief that fell back to the English policy
                 # must reprint once the translation arrives. The cover reads the details file
