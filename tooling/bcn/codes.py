@@ -144,6 +144,7 @@ CODES: dict[str, tuple[str, str]] = {
     "INTAKE_ASSET_WRITTEN": ("info", "An asset file from the source was written alongside the topic."),
     "INTAKE_ASSET_AMBIGUOUS": ("warn", "An asset's filename matched more than one differing file in the source; the first was used."),
     "INTAKE_IMAGE_CORRUPT": ("error", "An image embedded in the markdown is damaged or cut off, so the topic was not written."),
+    "INTAKE_TRANSLATED": ("error", "A translated topic cannot be taken as English: intake refused it, so the English topic.md is untouched."),
     "INTAKE_IMAGE_EXTRACTED": ("info", "An image embedded in the markdown as a data: URI was extracted into the topic's assets/ (or matched one already there by content)."),
     # --- project (Claude Project packs, new modules) ----------------------
     "MODULE_CODE_INVALID": ("error", "A new module's code is not two capital letters and four digits."),
@@ -166,6 +167,7 @@ CODES: dict[str, tuple[str, str]] = {
     "XL_NO_HANDOUT": ("warn", "A topic was exported without its slides-and-narration handout: its slides are not rendered for the current script."),
     "XL_HANDOUT_OUTDATED": ("warn", "A topic was exported with a slides-and-narration handout older than its script, named as outdated."),
     "XL_IMPORTED": ("info", "A translated file was placed."),
+    "XL_WOULD_IMPORT": ("info", "A translated file would be placed; this was a dry run, so nothing was written."),
     "XL_DIAGRAM_NO_TEXT": ("info", "A slide diagram has no live text, so it was sent as an image for the translator to edit."),
     "XL_DIAGRAM_PARITY": ("error", "A returned diagram text section does not have the English's numbered lines, in order, all translated."),
     "XL_DIAGRAM_CHANGED": ("error", "A diagram changed after its words were sent for translation; they may no longer line up."),

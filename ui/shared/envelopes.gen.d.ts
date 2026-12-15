@@ -158,6 +158,7 @@ export interface BcnStatusEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -261,7 +262,8 @@ export interface BcnStatusEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -373,6 +375,7 @@ export interface BcnShowEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -476,7 +479,8 @@ export interface BcnShowEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -579,6 +583,7 @@ export interface BcnDiagnosticsEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -682,7 +687,8 @@ export interface BcnDiagnosticsEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -764,6 +770,7 @@ export interface BcnDiagnosticsEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -867,7 +874,8 @@ export interface BcnDiagnosticsEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -976,6 +984,7 @@ export interface BcnSyncEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -1079,7 +1088,8 @@ export interface BcnSyncEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -1193,6 +1203,7 @@ export interface BcnReviewEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -1296,7 +1307,8 @@ export interface BcnReviewEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -1402,6 +1414,7 @@ export interface BcnDoctorEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -1505,7 +1518,8 @@ export interface BcnDoctorEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -1608,6 +1622,7 @@ export interface BcnCodesEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -1711,7 +1726,8 @@ export interface BcnCodesEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -1738,9 +1754,24 @@ export interface BcnIntakeEnvelope {
     ok: boolean;
     skipped: boolean;
     path?: string;
-    action?: 'written' | 'unchanged' | 'exists_differs' | 'refused' | 'would_write';
+    action?:
+      | 'written'
+      | 'unchanged'
+      | 'exists_differs'
+      | 'replaced'
+      | 'would_replace'
+      | 'refused'
+      | 'would_write'
+      | 'translated'
+      | 'translated_with_problems'
+      | 'would_translate'
+      | 'would_translate_with_problems';
     diff?: string;
     validate_ok?: boolean;
+    kind?: 'translation';
+    files?: {};
+    images?: {};
+    subtitles_ok?: boolean;
   }[];
   artifacts: {
     path: string;
@@ -1819,6 +1850,7 @@ export interface BcnIntakeEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -1922,7 +1954,8 @@ export interface BcnIntakeEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -1933,6 +1966,7 @@ export interface BcnIntakeEnvelope {
     data?: {};
   }[];
   topics_found?: number;
+  return_to_translator?: unknown[];
 }
 
 // -- bcn translation -----------------------------------------------------------
@@ -2030,6 +2064,7 @@ export interface BcnTranslationEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -2133,7 +2168,8 @@ export interface BcnTranslationEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -2163,7 +2199,17 @@ export interface BcnTransferEnvelope {
     ok: boolean;
     skipped: boolean;
     path?: string | null;
-    action?: 'written' | 'unchanged' | 'exists_differs' | 'unrecognized' | 'refused' | 'would_write';
+    action?:
+      | 'written'
+      | 'unchanged'
+      | 'exists_differs'
+      | 'unrecognized'
+      | 'refused'
+      | 'would_write'
+      | 'translated'
+      | 'translated_with_problems'
+      | 'would_translate'
+      | 'would_translate_with_problems';
     diff?: string;
     exported?: number;
   }[];
@@ -2244,6 +2290,7 @@ export interface BcnTransferEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -2347,7 +2394,8 @@ export interface BcnTransferEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -2460,6 +2508,7 @@ export interface BcnEditEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -2563,7 +2612,8 @@ export interface BcnEditEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -2674,6 +2724,7 @@ export interface BcnDoceditEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -2777,7 +2828,8 @@ export interface BcnDoceditEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -2886,6 +2938,7 @@ export interface BcnValidateEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -2989,7 +3042,8 @@ export interface BcnValidateEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -3099,6 +3153,7 @@ export interface BcnRenderEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -3202,7 +3257,8 @@ export interface BcnRenderEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -3313,6 +3369,7 @@ export interface BcnCuesEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -3416,7 +3473,8 @@ export interface BcnCuesEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -3523,6 +3581,7 @@ export interface BcnSubtitlesEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -3626,7 +3685,8 @@ export interface BcnSubtitlesEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -3733,6 +3793,7 @@ export interface BcnPackageEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -3836,7 +3897,8 @@ export interface BcnPackageEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -3940,6 +4002,7 @@ export interface BcnQaEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -4043,7 +4106,8 @@ export interface BcnQaEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -4150,6 +4214,7 @@ export interface BcnAckEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -4253,7 +4318,8 @@ export interface BcnAckEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -4360,6 +4426,7 @@ export interface BcnScriptEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -4463,7 +4530,8 @@ export interface BcnScriptEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -4577,6 +4645,7 @@ export interface BcnBumpersEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -4680,7 +4749,8 @@ export interface BcnBumpersEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -4794,6 +4864,7 @@ export interface BcnComposeEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -4897,7 +4968,8 @@ export interface BcnComposeEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -5004,6 +5076,7 @@ export interface BcnQtiEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -5107,7 +5180,8 @@ export interface BcnQtiEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -5211,6 +5285,7 @@ export interface BcnCoursemapEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -5314,7 +5389,8 @@ export interface BcnCoursemapEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -5420,6 +5496,7 @@ export interface BcnReadinglistEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -5523,7 +5600,8 @@ export interface BcnReadinglistEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;
@@ -5626,6 +5704,7 @@ export interface BcnThemecheckEnvelope {
       | 'INTAKE_NOT_IN_MAP'
       | 'INTAKE_NO_TOPICS'
       | 'INTAKE_REPLACED'
+      | 'INTAKE_TRANSLATED'
       | 'INTAKE_UNCHANGED'
       | 'INTAKE_WRITTEN'
       | 'INTERNAL'
@@ -5729,7 +5808,8 @@ export interface BcnThemecheckEnvelope {
       | 'XL_IMPORTED'
       | 'XL_NOT_READY'
       | 'XL_NO_HANDOUT'
-      | 'XL_UNKNOWN_FILE';
+      | 'XL_UNKNOWN_FILE'
+      | 'XL_WOULD_IMPORT';
     topic?: string | null;
     lang?: 'en' | 'zh' | null;
     file?: string | null;

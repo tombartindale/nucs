@@ -58,7 +58,7 @@ The prompts are listed in Claude Desktop's **+** menu under NUCS.
 | `list_qa_items(...)`, `get_qa_item(item)` | no | Mandarin QA items, their verdicts and comments |
 | `add_qa_comment`, `resolve_qa_comment`, `set_qa_status` | yes | QA actions, recorded as you and marked via Claude |
 | `intake_check(text)`, `intake_submit(text, replace?)` | `intake_submit` does | Intake for pasted markdown, the same as the Intake page |
-| `import_from_disk(path, check_only, replace, scope?)` | when `check_only` is false | Intake for a folder, `.zip` or `.md` on your computer. This tool runs in the extension. |
+| `import_from_disk(path, check_only, replace, scope?)` | when `check_only` is false | Intake for a folder, `.zip` or `.md` on your computer. Translations in it (`.zh.md`, `.zh.srt`, a topic whose front matter says `lang: zh` or that is written mostly in Chinese) go through the translation import instead, which sets `lang: zh` and checks them against the English; `check_only` checks them the same way and writes nothing. This tool runs in the extension. |
 | `get_job_result(job_id)` | no | Waits for a NUCS job to finish and returns its outcome |
 | `align_subtitles_from_disk(topic, path?)` | a draft only | Sends the editor's SRT (the file, or the newest `.srt` in a folder, `~/Downloads` by default) to NUCS, which corrects its text against the topic's script and keeps the result as a draft in `<topic>/build/align/`. Returns the report. This tool runs in the extension. |
 | `get_aligned_subtitles(topic)` | no | The draft: the corrected SRT and its report, and whether the script has changed since |

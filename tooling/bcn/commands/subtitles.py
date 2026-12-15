@@ -92,6 +92,15 @@ def _write_if_changed(dest, data: bytes) -> None:
     fsutil.write_bytes(dest, data)
 
 
+def zh_untranslated(t: Topic, cues: list, rel: str) -> list[Diagnostic]:
+    """Each Mandarin cue left with an English cue's text, matched against any English cue
+    rather than by position (translators split, merge and re-time cues)."""
+    en = srt.parse_file(t.srt("en"), "edit/master.srt")
+    english = {c.plain for c in en if re.search(r"[A-Za-z]{3,}", c.plain)}
+    return [Diagnostic("SRT_ZH_UNTRANSLATED", f"Cue {a.index} has the English text unchanged.",
+                       topic=t.id, lang="zh", file=rel, line=a.line) for a in cues if a.plain in english]
+
+
 def subtitles_topic(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, lang: str, force: bool,
                     stable: bool = True) -> None:
     sc = cfg["subtitles"]
@@ -118,12 +127,7 @@ def subtitles_topic(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, la
         # from the English cue sheet), and the composed video gets a human QA pass. So cue
         # count and timings are not compared with the English. What is still worth catching
         # is a line left in English, matched against any English cue rather than by position.
-        en = srt.parse_file(t.srt("en"), "edit/master.srt")
-        english = {c.plain for c in en if re.search(r"[A-Za-z]{3,}", c.plain)}
-        for a in cues:
-            if a.plain in english:
-                r.diagnostics.append(Diagnostic("SRT_ZH_UNTRANSLATED", f"Cue {a.index} has the English text unchanged.",
-                                                topic=t.id, lang=lang, file=rel, line=a.line))
+        r.diagnostics.extend(zh_untranslated(t, cues, rel))
     else:
         if apply_corrections(t, cues, r):
             changed = True

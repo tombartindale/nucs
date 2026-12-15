@@ -153,8 +153,9 @@ interface ImportEnv { ok: boolean; results: Result[]; diagnostics: Array<{ level
 
 const LABEL: Record<string, string> = { written: 'written', unchanged: 'already identical', exists_differs: 'exists and differs: not written',
   unrecognized: 'unrecognised name: not placed', refused: 'outside scope: not placed', would_write: 'would be written',
-  translated: 'translation placed', translated_with_problems: 'translation placed, with problems' };
-const good = (r: Result) => ['written', 'unchanged', 'would_write', 'translated'].includes(r.action || '');
+  translated: 'translation placed', translated_with_problems: 'translation placed, with problems',
+  would_translate: 'translation: would be placed', would_translate_with_problems: 'translation: has problems, would go back' };
+const good = (r: Result) => ['written', 'unchanged', 'would_write', 'translated', 'would_translate'].includes(r.action || '');
 const diffClass = (l: string) => (l.startsWith('+') && !l.startsWith('+++') ? 'add' : l.startsWith('-') && !l.startsWith('---') ? 'del' : l.startsWith('@@') ? 'hunk' : '');
 // "KV7016/U01/T01/topic.md" or a translation's "KV7016-U01-T01" -> the topic page, when there is one.
 function topicIdOf(r: Result): string | null {

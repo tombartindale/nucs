@@ -250,3 +250,88 @@ def test_embedded_image_type_comes_from_its_bytes_and_url_safe_base64_is_accepte
     assert code == 0, env["diagnostics"]
     assert (tree / "KV7015/U01/T02/assets/fig-1.jpg").read_bytes() == jpeg
     assert "![photo](assets/fig-1.jpg)" in (tree / "KV7015/U01/T02/topic.md").read_text()
+
+
+# -- translations: never taken as English, handed to bcn translation's import -------------------
+
+def _zh(**kw) -> str:
+    """Mandarin slides, translated through (zh_md() leaves the bullet points in English)."""
+    from .test_rules import zh_md
+    return zh_md(**kw).replace("Point one", "要点一").replace("Point two", "要点二")
+
+
+def _zh_returned(**kw) -> str:
+    """A translator's slides as they come back: translated, with `lang: en` left as it was."""
+    return _zh(**kw).replace("lang: zh", "lang: en", 1)
+
+
+def test_translated_slides_are_imported_as_mandarin_with_lang_set_and_english_untouched(tree, tmp_path, capsys):
+    from .test_translation import _subtitled
+    t = _subtitled(tree, capsys)
+    english = (t / "topic.md").read_bytes()
+    zpath = tmp_path / "returned.zip"
+    with zipfile.ZipFile(zpath, "w") as z:
+        z.writestr("KV7015-U01-T01.zh.md", _zh_returned())
+        z.writestr("KV7015-U01-T01.zh.srt", (t / "edit/master.srt").read_text().replace("This", "这"))
+    # Check only: what would happen, nothing written.
+    code, env = bcn(capsys, "intake", str(tree / "KV7015"), "--from", str(zpath), "--dry-run")
+    r = env["results"][0]
+    assert (r["kind"], r["files"]["md"]) == ("translation", "would_place"), env["diagnostics"]
+    assert not (t / "topic.zh.md").exists()
+    assert "INTAKE_EXISTS_DIFFERS" not in {d["code"] for d in env["diagnostics"]}
+    assert any("lang would be set to zh" in d["message"] for d in env["diagnostics"])
+    # Imported: the Mandarin slides, lang put right; the English never touched.
+    code, env = bcn(capsys, "intake", str(tree / "KV7015"), "--from", str(zpath))
+    assert env["results"][0]["files"]["md"] == "placed", env["diagnostics"]
+    assert (t / "topic.zh.md").read_text() == _zh()
+    assert (t / "topic.md").read_bytes() == english
+
+
+def test_a_translation_named_like_english_is_still_found_and_replace_cannot_overwrite_the_english(tree, tmp_path, capsys):
+    """A nested topic.md written in Chinese (and lang: en) is the translation, not the English,
+    even with --replace."""
+    t = tree / "KV7015/U01/T01"
+    english = (t / "topic.md").read_bytes()
+    zpath = tmp_path / "batch.zip"
+    with zipfile.ZipFile(zpath, "w") as z:
+        z.writestr("U01/T01/topic.md", _zh_returned())
+        z.writestr("U01/T02/topic.md", topic_md("KV7015-U01-T02"))  # English, in the same batch
+    code, env = bcn(capsys, "intake", str(tree / "KV7015"), "--from", str(zpath), "--replace")
+    by = {(r["topic"], r.get("kind")): r for r in env["results"]}
+    assert by[("KV7015-U01-T01", "translation")]["files"]["md"] == "placed"
+    assert by[("KV7015-U01-T02", None)]["action"] == "written"
+    assert ("KV7015-U01-T01", None) not in by
+    assert (t / "topic.md").read_bytes() == english
+    assert "lang: zh" in (t / "topic.zh.md").read_text()
+
+
+def test_a_pasted_translation_without_a_topic_id_is_refused(tree, tmp_path, capsys):
+    from bcn.commands.intake import is_translated
+    assert is_translated({"lang": "zh"}) and is_translated({}, "KV7015-U01-T01.zh.md")
+    assert is_translated({"lang": "en"}, "topic.md", _zh_returned())
+    assert not is_translated({"lang": "en"}, "topic.md", topic_md())
+    paste = tmp_path / "paste.md"
+    paste.write_text(_zh_returned().replace("topic_id: KV7015-U01-T01", "topic_id: T01"))
+    code, env = bcn(capsys, "intake", str(tree / "KV7015"), "--from", str(paste), "--replace")
+    assert code == 1 and env["results"][0]["ok"] is False
+    assert "MD_TOPIC_ID_FORMAT" in {d["code"] for d in env["diagnostics"]}
+    assert not (tree / "KV7015/U01/T01/topic.zh.md").exists()
+
+
+def test_an_english_topic_with_a_chinese_term_in_it_stays_english(tree, tmp_path, capsys):
+    paste = tmp_path / "paste.md"
+    paste.write_text(topic_md("KV7015-U01-T02", title="Guanxi 关系 in practice").replace("Point one", "Point one: 关系网络"))
+    code, env = bcn(capsys, "intake", str(tree / "KV7015"), "--from", str(paste))
+    assert env["results"][0]["action"] == "written", env["diagnostics"]
+    assert "Guanxi 关系" in (tree / "KV7015/U01/T02/topic.md").read_text()
+    assert not (tree / "KV7015/U01/T02/topic.zh.md").exists()
+
+
+def test_two_different_translations_of_one_topic_import_nothing(tree, tmp_path, capsys):
+    zpath = tmp_path / "returned.zip"
+    with zipfile.ZipFile(zpath, "w") as z:
+        z.writestr("KV7015-U01-T01.zh.md", _zh_returned())
+        z.writestr("old/KV7015-U01-T01.zh.md", _zh_returned(slides=5))
+    code, env = bcn(capsys, "intake", str(tree / "KV7015"), "--from", str(zpath))
+    assert code != 0 and "INTAKE_TRANSLATED" in {d["code"] for d in env["diagnostics"]}
+    assert not (tree / "KV7015/U01/T01/topic.zh.md").exists()

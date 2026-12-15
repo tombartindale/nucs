@@ -39,7 +39,10 @@ export const IMPORT_TOOL: Tool = {
     + 'topics are placed by their topic_id, checked against the course map, compared with what is stored, and validated. Images inside '
     + 'the folder or zip travel with it, and images embedded in the markdown are extracted by NUCS. check_only (the default) writes nothing; '
     + 'run it first and show the person the result. A topic that differs from the stored one is refused and its diff returned; pass '
-    + 'replace only after the person has seen the diff and agreed. Only folders allowed in the extension settings can be read '
+    + 'replace only after the person has seen the diff and agreed. Translations (a <topic_id>.zh.md, a topic whose front matter '
+    + 'says lang: zh or that is written mostly in Chinese, .zh.srt subtitles, <module>-assignment-N.zh.md and the like) are never taken as '
+    + 'English: they go through the translation import, which sets lang: zh, checks slide parity against the English, and '
+    + 'replaces the Mandarin already there (check_only shows which). Only folders allowed in the extension settings can be read '
     + '(the Downloads folder by default).',
   inputSchema: {
     type: 'object',

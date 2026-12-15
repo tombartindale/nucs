@@ -536,15 +536,9 @@ def _is_translator_return(rel: str) -> bool:
 
 def _import_returns(env: Envelope, target: Target, base: Path, files: list[Path], dry_run: bool) -> None:
     """A translator's returns, placed and checked by bcn translation's import (slide parity,
-    subtitle timings, quiz parity, diagram words), its results added to this import's."""
+    subtitle timings, quiz parity, diagram words), its results added to this import's. A dry
+    run makes the same checks on the returned files and writes nothing."""
     from . import translation as xl
-    if dry_run:
-        for f in files:
-            rel = f.relative_to(base).as_posix()
-            r = TopicResult(rel, rel)
-            r.extra.update({"action": "would_write", "kind": "translation"})
-            env.results.append(r)
-        return
     stage = Path(tempfile.mkdtemp(prefix=".transfer-returns-", dir=target.root))
     try:
         for f in files:
@@ -552,12 +546,13 @@ def _import_returns(env: Envelope, target: Target, base: Path, files: list[Path]
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(f, dest)
         sub = Envelope("translation", target.rel, target.root)
-        xl._import(sub, target, str(stage), None)
+        xl._import(sub, target, str(stage), None, dry_run=dry_run)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
+    done = "would_translate" if dry_run else "translated"
     for r in sub.results:
         r.extra["kind"] = "translation"
-        r.extra.setdefault("action", "translated" if r.ok else "translated_with_problems")
+        r.extra.setdefault("action", done if r.ok else f"{done}_with_problems")
     env.results.extend(sub.results)
     env.diagnostics.extend(sub.diagnostics)
     if sub.extra.get("return_to_translator"):

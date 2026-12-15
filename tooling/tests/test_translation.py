@@ -642,3 +642,49 @@ def test_a_batch_resending_unchanged_english_does_not_hold_back_a_later_return(d
     # The new Mandarin, dropped on its own: current at once.
     _return(doc_only_module, tmp_path, capsys, {"KV7015-assignment-1.zh.md": BRIEF_ZH + "两个。\n"})
     assert _doc_states(doc_only_module, capsys) == {"KV7015/assignment-1.zh.md": False}
+
+
+# -- --dry-run: every check, nothing written ----------------------------------------------------
+
+def test_import_dry_run_checks_the_returned_slides_and_writes_nothing(tree, tmp_path, capsys):
+    """The returned slides are checked as they would be placed (lang put right, parity against
+    the English), and nothing is written: no topic.zh.md, no step file."""
+    from .test_rules import zh_md
+    t = _subtitled(tree, capsys)
+    back = tmp_path / "back"
+    back.mkdir()
+    (back / "KV7015-U01-T01.zh.md").write_text(zh_md().replace("lang: zh", "lang: en", 1))
+    (back / "KV7015-U01-T01.zh.srt").write_text((t / "edit/master.srt").read_text())  # left in English
+    before = sorted(p.relative_to(tree) for p in tree.rglob("*"))
+    code, env = bcn(capsys, "translation", str(t), "--import", str(back), "--dry-run")
+    assert sorted(p.relative_to(tree) for p in tree.rglob("*")) == before
+    r = env["results"][0]
+    assert r["files"] == {"md": "would_place", "srt": "would_place"}
+    assert r["validate_ok"] is True and r["subtitles_ok"] is False
+    codes = {d["code"] for d in env["diagnostics"]}
+    assert "MD_FRONT_MATTER_VALUE" not in codes and "SRT_ZH_UNTRANSLATED" in codes
+    assert any("lang would be set to zh" in d["message"] for d in env["diagnostics"] if d["code"] == "XL_WOULD_IMPORT")
+    # Slides that don't line up with the English go back, as a real import would say.
+    (back / "KV7015-U01-T01.zh.md").write_text(zh_md(slides=5))
+    code, env = bcn(capsys, "translation", str(t), "--import", str(back), "--dry-run")
+    assert code == 1
+    assert "MD_PARITY_COUNT" in {x["code"] for x in env["return_to_translator"]}
+    assert not (t / "topic.zh.md").exists()
+
+
+def test_import_dry_run_checks_documents_and_writes_nothing(doc_only_module, tmp_path, capsys):
+    unit_dir = doc_only_module / "KV7015" / "U01"
+    unit_dir.mkdir()
+    (unit_dir / "activity.md").write_text(QUIZ_EN)
+    zpath = tmp_path / "returned.zip"
+    with zipfile.ZipFile(zpath, "w") as z:
+        z.writestr("KV7015-U01-activity.zh.md",
+                   "---\nunit: KV7015-U01\ntype: quiz\nlang: zh\n---\n\n# 第一单元\n\n## 问题一\n\n答案是什么？\n\n"
+                   "- (a) 对 ✔ → 是的。\n- (b) 错 → 不对。\n")
+    before = sorted(p.relative_to(doc_only_module) for p in doc_only_module.rglob("*"))
+    code, env = bcn(capsys, "translation", str(doc_only_module / "KV7015"), "--import", str(zpath), "--dry-run")
+    assert code == 1
+    assert "QUIZ_ZH_PARITY" in {x["code"] for x in env["return_to_translator"]}
+    assert env["results"][0]["action"] == "would_place"
+    # Nothing placed, and no record that a translation came back (doctranslation's state).
+    assert sorted(p.relative_to(doc_only_module) for p in doc_only_module.rglob("*")) == before

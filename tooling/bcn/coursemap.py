@@ -430,7 +430,7 @@ def validate_assignment(lines: list[str], rel: str, lang: str) -> list[Diagnosti
 
 def validate_activity(path: Path, rel: str, required: list[str], outcomes: dict[str, str], module: str, unit: str,
                       types: list[str], text: str | None = None, lang: str = "en",
-                      required_zh: list[str] | None = None) -> list[Diagnostic]:
+                      required_zh: list[str] | None = None, en_path: Path | None = None) -> list[Diagnostic]:
     """An activity: optional front matter (unit, type, lang), required headings if configured, outcome refs.
     text overrides the file's real content; a quiz-type activity's question content is still
     read from disk even then (bcn qti's parser has no text-override hook), so a dry-run of an
@@ -438,7 +438,8 @@ def validate_activity(path: Path, rel: str, required: list[str], outcomes: dict[
 
     lang="zh" (path is .../activity.zh.md): the quiz parity check also compares against the
     English sibling activity.md, so a translation can't silently change which option is
-    correct or drop a question (text/feedback are expected to differ — that's the point)."""
+    correct or drop a question (text/feedback are expected to differ — that's the point).
+    en_path names that English when path is not beside it (a returned file checked in place)."""
     diags = validate_doc(path, rel, required, outcomes, unit, text=text, lang=lang, required_zh=required_zh)
     lines = (text.replace("\r\n", "\n").replace("\r", "\n").splitlines() if text is not None
              else path.read_text(encoding="utf-8-sig").splitlines())
@@ -462,7 +463,7 @@ def validate_activity(path: Path, rel: str, required: list[str], outcomes: dict[
             zh_quiz = parse_quiz(path, rel)
             diags.extend(zh_quiz.diagnostics)
             if lang == "zh":
-                en_path = path.with_name(path.name[:-len(".zh.md")] + ".md")
+                en_path = en_path or path.with_name(path.name[:-len(".zh.md")] + ".md")
                 if en_path.is_file():
                     diags.extend(parity_diagnostics(parse_quiz(en_path, rel.replace(".zh.md", ".md")), zh_quiz, rel))
     return diags
