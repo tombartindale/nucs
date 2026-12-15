@@ -152,7 +152,8 @@ describe('claiming', () => {
     await app.db.pool.query("UPDATE jobs SET state='cancelled' WHERE id=$1", [blocker.id]);
     const ids: number[] = [];
     for (const [command, args] of [['transfer', { export: true }], ['translation', { export: true }],
-      ['transfer', { import: 'x.zip', dry_run: true }], ['intake', { from: 'x.md', dry_run: true }]] as const) {
+      ['transfer', { import: 'x.zip', dry_run: true }], ['intake', { from: 'x.md', dry_run: true }],
+      ['translation', { import: 'x.zip', dry_run: true }]] as const) {
       ids.push((await app.jobs.submit(command, ['.'], args, command, 't')).id);
     }
     const claimed: number[] = [];

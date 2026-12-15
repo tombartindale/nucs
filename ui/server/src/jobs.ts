@@ -130,7 +130,7 @@ export const LOCAL: Placement = { pool: 'local', requires: [] };
  *  creating new topics runs on their unit but holds only the new topics). */
 export function jobLocks(command: string, targets: string[], args: JobArgs, locks?: string[]): string[] | null {
   if (args.export && (command === 'transfer' || command === 'translation')) return [];
-  if (args.dry_run && (command === 'transfer' || command === 'intake')) return [];
+  if (args.dry_run && (command === 'transfer' || command === 'intake' || command === 'translation')) return [];
   return locks ?? null;
 }
 

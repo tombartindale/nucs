@@ -727,3 +727,17 @@ def test_plan_holds_the_topic_a_translators_images_and_diagram_words_go_into(tre
         z.writestr("KV7015-U01-T02.diagrams.zh.md", "## x\n")
     code, env = bcn(capsys, "transfer", str(tree), "--import", str(zpath), "--plan")
     assert env["locks"] == ["KV7015/U01/T01", "KV7015/U01/T02"] and env["full"] is False
+
+
+def test_import_dry_run_checks_a_translators_returns(tree, tmp_path, capsys):
+    """A translator's slides in a dry run are checked as a real import would check them (here:
+    a slide short of the English), and nothing is placed."""
+    from .test_rules import zh_md
+    zpath = tmp_path / "batch.zip"
+    with zipfile.ZipFile(zpath, "w") as z:
+        z.writestr("KV7015-U01-T01.zh.md", zh_md(slides=5))
+    code, env = bcn(capsys, "transfer", str(tree / "KV7015"), "--import", str(zpath), "--dry-run")
+    result = next(r for r in env["results"] if r.get("kind") == "translation")
+    assert result["action"] == "would_translate_with_problems"
+    assert "MD_PARITY_COUNT" in {d["code"] for d in env["diagnostics"]}
+    assert not (tree / "KV7015/U01/T01/topic.zh.md").exists()

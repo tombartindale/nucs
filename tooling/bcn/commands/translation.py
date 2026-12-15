@@ -24,6 +24,8 @@
           they go back to the translator in one message. A translated quiz is
           checked for parity against the English too: same questions, same
           correct answer(s) — only the wording may differ.
+          --dry-run runs every one of those checks on the returned files as they are and
+          writes nothing: what would be placed, and what would go back to the translator.
 """
 
 from __future__ import annotations
@@ -37,11 +39,12 @@ import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from .. import diagram, doctranslation, fsutil, handover
+from .. import diagram, doctranslation, fsutil, handover, srt
 from ..coursemap import load_course_map, validate_activity, validate_doc
 from ..config import load
 from ..envelope import Diagnostic, Envelope, Fail, TopicResult, sha256_file, utcnow
 from ..markdown import parse
+from ..rules import validate_topic
 from ..runner import run_topics
 from ..state import TopicState, module_context, translation_export_reasons
 from ..sync import local_to_remote, remote_to_local
@@ -148,6 +151,7 @@ def add_args(p: argparse.ArgumentParser) -> None:
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--export", action="store_true", help="export the topics beneath the path")
     g.add_argument("--import", dest="source", metavar="DIR_OR_ZIP", help="import returned files")
+    p.add_argument("--dry-run", action="store_true", help="with --import: check the returned files, write nothing")
 
 
 RETURN_INSTRUCTIONS = (
@@ -204,7 +208,7 @@ def _set_lang_zh(data: bytes) -> tuple[bytes, bool]:
     return (bom + body[:m.start(2)] + new + body[m.end(2):]).encode("utf-8"), True
 
 
-def _place_images(t: Topic, r: TopicResult, returned: list[tuple[str, Path]]) -> dict[str, str]:
+def _place_images(t: Topic, r: TopicResult, returned: list[tuple[str, Path]], dry_run: bool = False) -> dict[str, str]:
     """Each returned image beside its English one as assets/<name>.zh.<ext> (Topic.asset), by
     the name it was sent under. One identical to the English is the translator leaving it as
     it was: nothing is written, and the slide keeps the English."""
@@ -223,12 +227,13 @@ def _place_images(t: Topic, r: TopicResult, returned: list[tuple[str, Path]]) ->
                                             topic=t.id, lang="zh", level="warn",
                                             hint="Return each image under the name it was sent with."))
             continue
-        actions[rel] = _place_zh(t, r, rel, f.read_bytes())
+        actions[rel] = _place_zh(t, r, rel, f.read_bytes(), dry_run)
     return actions
 
 
-def _place_zh(t: Topic, r: TopicResult, rel: str, data: bytes) -> str:
-    """Write data as the Mandarin version of assets/<rel>, unless it is the English or already there."""
+def _place_zh(t: Topic, r: TopicResult, rel: str, data: bytes, dry_run: bool = False) -> str:
+    """Write data as the Mandarin version of assets/<rel>, unless it is the English or already there.
+    A dry run only says what it would do."""
     en = t.dir / "assets" / rel
     dest = t.dir / Topic.lang_variant(f"assets/{rel}", "zh")
     if data == en.read_bytes():
@@ -236,10 +241,19 @@ def _place_zh(t: Topic, r: TopicResult, rel: str, data: bytes) -> str:
     if dest.is_file() and dest.read_bytes() == data:
         return "unchanged"
     action = "replaced" if dest.exists() else "placed"
+    if dry_run:
+        return _would(r, t, dest, action)
     fsutil.write_bytes(dest, data)
     r.diagnostics.append(Diagnostic("XL_IMPORTED", f"{action.capitalize()} {dest.relative_to(t.root)}.", topic=t.id, lang="zh",
                                     file=str(dest.relative_to(t.dir))))
     return action
+
+
+def _would(r: TopicResult, t: Topic, dest: Path, action: str, note: str = "") -> str:
+    """A dry run's note of what it would have written: "would_place" or "would_replace"."""
+    r.diagnostics.append(Diagnostic("XL_WOULD_IMPORT", f"Would {action[:-1]} {dest.relative_to(t.root)}; nothing was written.{note}",
+                                    topic=t.id, lang="zh", file=str(dest.relative_to(t.dir))))
+    return f"would_{action[:-1]}"
 
 
 def _sent_sha(t: Topic, rel: str) -> str | None:
@@ -263,7 +277,7 @@ def _sent_format(t: Topic) -> int:
     return DIAGRAMS_FORMAT
 
 
-def _place_diagrams(t: Topic, r: TopicResult, returned: Path) -> dict[str, str]:
+def _place_diagrams(t: Topic, r: TopicResult, returned: Path, dry_run: bool = False) -> dict[str, str]:
     """Each diagram in a returned <topic_id>.diagrams.zh.md, built from its English SVG with the
     translated words swapped in, as assets/<name>.zh.svg. A diagram whose numbered lines don't
     match the English, or whose English changed after it was sent, is not built: it goes back."""
@@ -301,7 +315,7 @@ def _place_diagrams(t: Topic, r: TopicResult, returned: Path) -> dict[str, str]:
                    f"{'are' if len(blank) > 1 else 'is'} empty.", "Translate every numbered line.")
             continue
         built = diagram.apply_strings(en, [w for _, w in lines]) if legacy else diagram.apply_phrases(en, dict(lines))
-        actions[rel] = _place_zh(t, r, rel, built)
+        actions[rel] = _place_zh(t, r, rel, built, dry_run)
     return actions
 
 
@@ -309,7 +323,9 @@ def _numbers(ns: list[int]) -> str:
     return f"{', '.join(map(str, ns[:8]))}{'…' if len(ns) > 8 else ''}" if ns else "none"
 
 
-def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace) -> None:
+def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace | None, dry_run: bool = False) -> None:
+    """Place the returned files and check them, or with dry_run check them as returned and
+    write nothing: the same checks, run on the returned text instead of the placed file."""
     src = Path(source).expanduser()
     if not src.exists():
         raise Fail("FS_MISSING", f"{source} does not exist.")
@@ -363,6 +379,8 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
                                                   f"or <module>-<unit>-activity.zh.md file; ignored.", file=f.name))
         in_scope = {t.id for t in target.topics}
         placed: list[Topic] = []
+        pending_md: dict[str, str] = {}  # dry run: topic id -> the slides as they would be placed
+        pending_srt: dict[str, list] = {}  # dry run: topic id -> the returned subtitles, parsed
         results: dict[str, TopicResult] = {}
         for tid in sorted(set(found) | set(images_found) | set(diagrams_found)):
             kinds = found.get(tid, {})
@@ -381,17 +399,29 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
                 lang_fixed = False
                 if kind == "md":
                     data, lang_fixed = _set_lang_zh(data)
+                note = " Its front matter said another language; lang was set to zh." if lang_fixed else ""
+                if dry_run:
+                    if kind == "md":
+                        pending_md[tid] = data.decode("utf-8-sig", errors="replace")
+                    else:
+                        try:
+                            pending_srt[tid] = srt.parse_file(f, "edit/master.zh.srt")
+                        except Fail as e:
+                            r.diagnostics.append(e.diagnostic)
+                    note = note.replace("was set", "would be set")
                 if dest.is_file() and dest.read_bytes() == data:
                     actions[kind] = "unchanged"
                     continue
                 actions[kind] = "replaced" if dest.exists() else "placed"
+                if dry_run:
+                    actions[kind] = _would(r, t, dest, actions[kind], note)
+                    continue
                 fsutil.write_bytes(dest, data)
-                note = " Its front matter said another language; lang was set to zh." if lang_fixed else ""
                 r.diagnostics.append(Diagnostic("XL_IMPORTED", f"{actions[kind].capitalize()} {dest.relative_to(t.root)}.{note}", topic=tid, lang="zh",
                                                 file=str(dest.relative_to(t.dir))))
-            images = _place_images(t, r, images_found.get(tid, []))
+            images = _place_images(t, r, images_found.get(tid, []), dry_run)
             if tid in diagrams_found:
-                images.update(_place_diagrams(t, r, diagrams_found[tid]))
+                images.update(_place_diagrams(t, r, diagrams_found[tid], dry_run))
             # A return of just one file (re-sent slides, a single upload) is fine when the
             # other is already in place; only report what the topic still has none of.
             # (Images or diagram text alone are not a return of the slides or subtitles at all.)
@@ -404,7 +434,7 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
                 r.extra["images"] = images
             if kinds:  # images alone change what render --lang zh draws, not what validate checks
                 placed.append(t)
-        placed_docs: list[tuple[str, str]] = []  # (module, local_rel), e.g. ("KV7015", "assignment-1.zh.md")
+        placed_docs: list[tuple[str, str, Path]] = []  # (module, local_rel, returned file), e.g. ("KV7015", "assignment-1.zh.md", …)
         doc_results: dict[str, TopicResult] = {}
         for key, f in sorted(doc_found.items()):
             module, local_rel = key.split("/", 1)
@@ -420,19 +450,31 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
             data = f.read_bytes()
             if dest.is_file() and dest.read_bytes() == data:
                 r.extra["action"] = "unchanged"
+            elif dry_run:
+                r.extra["action"] = "would_replace" if dest.exists() else "would_place"
+                r.diagnostics.append(Diagnostic("XL_WOULD_IMPORT", f"Would {r.extra['action'][6:]} {rel}; nothing was written.",
+                                                file=rel, lang="zh"))
             else:
                 r.extra["action"] = "replaced" if dest.exists() else "placed"
                 fsutil.write_bytes(dest, data)
                 r.diagnostics.append(Diagnostic("XL_IMPORTED", f"{r.extra['action'].capitalize()} {rel}.", file=rel, lang="zh"))
             # What English it was made from, so status can tell when that changes (doctranslation).
             # Re-sending the same file still counts: it says this Mandarin is current.
-            doctranslation.record_translated(target.root / module, local_rel[:-len(".zh.md")] + ".md", utcnow())
-            placed_docs.append((module, local_rel))
+            if not dry_run:
+                doctranslation.record_translated(target.root / module, local_rel[:-len(".zh.md")] + ".md", utcnow())
+            placed_docs.append((module, local_rel, f))
+        if dry_run:
+            # Checked here, while the returned files still exist (tmp goes below).
+            _check_unplaced(target, placed, results, pending_md, pending_srt)
+            _check_docs(target, placed_docs, doc_results, returned=True)
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
 
     if not results and not doc_results:
+        return
+    if dry_run:
+        _return_to_translator(env, results, doc_results)
         return
     # Check the whole batch at once: slide parity, then the Mandarin subtitles.
     sub = Target(target.root, target.path, target.level, target.rel, target.modules, placed, [])
@@ -449,28 +491,61 @@ def _import(env: Envelope, target: Target, source: str, args: argparse.Namespace
     for r in results.values():
         r.ok = not any(d.level == "error" for d in r.diagnostics)
 
-    # Each returned assignment/activity document, checked against the zh headings config and
-    # (for a quiz) against its English sibling's structure — scoped to just this one document,
-    # so (unlike check_topic's whole-topic validate) every error it finds is relevant to report.
-    for module, local_rel in placed_docs:
+    _check_docs(target, placed_docs, doc_results, returned=False)
+    _return_to_translator(env, results, doc_results)
+
+
+def _check_unplaced(target: Target, topics: list[Topic], results: dict[str, TopicResult],
+                    md: dict[str, str], srts: dict[str, list]) -> None:
+    """A dry run's topic checks: validate --lang zh and the Mandarin subtitle check, as the
+    import runs them after placing, but on the returned slides and subtitles (or what is
+    already there, for the one of them not returned)."""
+    for t in topics:
+        r = results[t.id]
+        _, diags = validate_topic(load(target.root, t.module_dir), t, "zh", text=md.get(t.id))
+        r.extra["validate_ok"] = not any(d.level == "error" for d in diags)
+        r.diagnostics.extend(d for d in diags if d.level != "info")
+        cues = srts.get(t.id)
+        if cues is None and t.srt("zh").is_file():
+            try:
+                cues = srt.parse_file(t.srt("zh"), "edit/master.zh.srt")
+            except Fail as e:
+                r.diagnostics.append(e.diagnostic)
+        if cues is not None and t.srt("en").is_file():
+            sub = subtitles_cmd.zh_untranslated(t, cues, "edit/master.zh.srt")
+            r.extra["subtitles_ok"] = not sub
+            r.diagnostics.extend(sub)
+    for r in results.values():
+        r.ok = r.ok and not any(d.level == "error" for d in r.diagnostics)
+
+
+def _check_docs(target: Target, docs: list[tuple[str, str, Path]], doc_results: dict[str, TopicResult], returned: bool) -> None:
+    """Each returned assignment/activity document, checked against the zh headings config and
+    (for a quiz) against its English sibling's structure — scoped to just this one document,
+    so (unlike check_topic's whole-topic validate) every error it finds is relevant to report.
+    returned: check the returned file itself (a dry run), not the one placed."""
+    for module, local_rel, f in docs:
         rel = f"{module}/{local_rel}"
         r = doc_results[rel]
         mdir = target.root / module
         docs_cfg = load(target.root, mdir)["documents"]
         cm = load_course_map(mdir, docs_cfg["course_map_headings"])
-        path = mdir / local_rel
+        path = f if returned else mdir / local_rel
         if PurePosixPath(local_rel).name.startswith("extra-"):
             diags = check_extra(path, mdir / local_rel.replace(".zh.md", ".md"), rel)
         elif local_rel.endswith("activity.zh.md"):
             u = local_rel.split("/")[0]
             diags = validate_activity(path, rel, docs_cfg["activity_headings"], cm.outcomes, module, u,
-                                      docs_cfg["activity_types"], lang="zh", required_zh=docs_cfg["activity_headings_zh"])
+                                      docs_cfg["activity_types"], lang="zh", required_zh=docs_cfg["activity_headings_zh"],
+                                      en_path=mdir / local_rel.replace(".zh.md", ".md"))
         else:
             diags = validate_doc(path, rel, docs_cfg["assignment_headings"], cm.outcomes, lang="zh",
                                  required_zh=docs_cfg["assignment_headings_zh"])
         r.diagnostics.extend(diags)
-        r.ok = not any(d.level == "error" for d in diags)
+        r.ok = not any(d.level == "error" for d in r.diagnostics)
 
+
+def _return_to_translator(env: Envelope, results: dict[str, TopicResult], doc_results: dict[str, TopicResult]) -> None:
     env.extra["return_to_translator"] = [
         {"topic": d.topic, "code": d.code, "message": d.message}
         for r in results.values() for d in r.diagnostics
@@ -487,4 +562,4 @@ def run(args: argparse.Namespace, env: Envelope, target: Target) -> None:
     if args.export:
         _export(env, target)
     else:
-        _import(env, target, args.source, args)
+        _import(env, target, args.source, args, dry_run=args.dry_run)

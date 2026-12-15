@@ -2,7 +2,7 @@
 // process spoken to over stdio, configured by environment and arguments, forwarding to a
 // real backend's /mcp and uploading files from disk for import_from_disk.
 // Needs DATABASE_URL like the contract suite (see harness.ts).
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -98,6 +98,26 @@ describe('Claude Desktop extension', () => {
     const r = await c.callTool({ name: 'import_from_disk', arguments: { path: join(allowed, 'KV7015-U01'), check_only: false, replace: true } });
     expect(r.isError).toBeFalsy();
     expect(readFileSync(join(b.root, 'KV7015/U01/T01/topic.md'), 'utf8')).toContain('rather broad');
+  });
+
+  it('imports translated slides as Mandarin, lang set to zh, never over the English', async () => {
+    const c = await extension(token, [allowed]);
+    const english = join(b.root, 'KV7015/U01/T01/topic.md');
+    const before = readFileSync(english, 'utf8');
+    // As translators return it: Chinese title, `lang: en` left as it was.
+    mkdirSync(join(allowed, 'returned'), { recursive: true });
+    writeFileSync(join(allowed, 'returned', 'KV7015-U01-T01.zh.md'), before.replace(/^title: .*$/m, 'title: 将主题转化为问题'));
+    const path = join(allowed, 'returned');
+
+    const checked = await c.callTool({ name: 'import_from_disk', arguments: { path, replace: true } });
+    expect(textOf(checked)).toContain('Checked (nothing written)');
+    expect(textOf(checked)).toMatch(/would_translate/);
+    expect(textOf(checked)).not.toContain('exists_differs');
+    expect(existsSync(join(b.root, 'KV7015/U01/T01/topic.zh.md'))).toBe(false);
+
+    await c.callTool({ name: 'import_from_disk', arguments: { path, check_only: false, replace: true } });
+    expect(readFileSync(join(b.root, 'KV7015/U01/T01/topic.zh.md'), 'utf8')).toMatch(/^lang: zh$/m);
+    expect(readFileSync(english, 'utf8')).toBe(before);
   });
 });
 

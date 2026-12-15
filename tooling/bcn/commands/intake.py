@@ -25,6 +25,13 @@ document often carries them) are extracted into the topic's assets/ and the refe
 rewritten to assets/fig-N.<ext>. They are matched by content, never by position: an
 image identical to one already in the topic's assets/ keeps that file's name, so a
 re-send whose figures are numbered in a different order still compares as unchanged.
+
+Intake is for English topic.md only. A translation found in the source (a .zh.md file, a
+topic whose front matter says lang: zh, or written mostly in Chinese; translators often
+leave `lang: en` as they found it) never goes near topic.md: it is handed to bcn translation's
+import, with the subtitles, images and diagram words returned with it, and --dry-run carries
+over (that import corrects the lang and checks slide parity). A translated topic that
+cannot be handed over (no topic_id) is refused, so it can never overwrite the English.
 """
 
 from __future__ import annotations
@@ -60,6 +67,19 @@ DATA_URI = re.compile(r"data:image/([A-Za-z0-9.+-]+)((?:;[A-Za-z0-9=._-]+)*?);ba
 MIME_EXT = {"png": "png", "jpg": "jpg", "jpeg": "jpg", "gif": "gif", "webp": "webp", "svg+xml": "svg", "bmp": "bmp"}
 MAGIC = [(b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpg"), (b"GIF87a", "gif"), (b"GIF89a", "gif"), (b"RIFF", "webp")]
 FIG = re.compile(r"^fig-(\d+)\.[A-Za-z0-9]+$")
+CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+LATIN = re.compile(r"[A-Za-z]")
+
+
+def is_translated(front: dict, filename: str = "", text: str = "") -> bool:
+    """A Mandarin topic rather than an English one: named .zh.md, lang: zh, or written mostly
+    in Chinese (translators leave `lang: en` as they found it). An English topic with a few
+    Chinese words in it (a term, a name) stays English."""
+    if filename.lower().endswith(".zh.md") or str(front.get("lang", "")).strip().strip("'\"").lower() == "zh":
+        return True
+    body = text.split("\n---", 1)[-1] if text.lstrip().startswith("---") else text  # past the front matter
+    body = re.sub(r"\([^)]*\)|`[^`]*`", "", body)  # link targets and code are not prose
+    return len(CJK.findall(body)) > len(LATIN.findall(body))
 
 
 def _ext(mime: str, raw: bytes) -> str:
@@ -194,38 +214,123 @@ def _flat_assets(base: Path) -> dict[str, list[tuple[Path, bytes]]]:
     return pool
 
 
-def _read_source(source: str, root: Path) -> tuple[str, dict[str, dict[str, bytes]], dict[str, list[tuple[Path, bytes]]]]:
+def _read_source(source: str, root: Path) -> tuple[str, dict[str, dict[str, bytes]], dict[str, list[tuple[Path, bytes]]], Path | None]:
     """One file is read as-is (today's paste path; no assets pool, since there is no
     sibling folder to find them in). A folder or .zip has every .md file inside read and
     concatenated, so a batch of real topic.md files intakes the same way a single
     multi-topic paste does.
 
-    Returns (text, sibling_assets, flat_assets): sibling_assets maps a topic_id to the
-    contents of an assets/ folder that sat right beside that topic's own .md file (read
+    Returns (text, sibling_assets, flat_assets, translations): sibling_assets maps a topic_id
+    to the contents of an assets/ folder that sat right beside that topic's own .md file (read
     eagerly, since the source may be a temp dir about to be removed); flat_assets is every
     other non-.md file found anywhere in the source, keyed by filename, for a batch that
-    does not nest its images per topic."""
+    does not nest its images per topic. translations is a temp folder of the translated files
+    found, under the names bcn translation's import reads (the caller removes it), or None;
+    their text is not in `text`."""
     src = Path(source)
     if not src.exists():
         raise Fail("FS_MISSING", f"{source} does not exist.")
+    stage = _Translations()
     if src.is_file() and src.suffix.lower() != ".zip":
-        return src.read_text(encoding="utf-8-sig"), {}, {}
+        try:
+            return stage.take(src.name, src.read_text(encoding="utf-8-sig")), {}, {}, stage.dir
+        except BaseException:
+            stage.remove()
+            raise
     base, tmp = _extract(source, root)
     try:
-        files = sorted(f for f in base.rglob("*.md") if f.is_file() and not is_noise(f.name))
+        files = sorted(f for f in base.rglob("*.md") if f.is_file() and not is_noise(f.name) and "__MACOSX" not in f.parts)
         if not files:
             raise Fail("INTAKE_NO_TOPICS", f"{source} has no .md files in it.")
         sibling: dict[str, dict[str, bytes]] = {}
+        english: list[str] = []
         for f in files:
-            tid = parse(f, "pasted", text=f.read_text(encoding="utf-8-sig")).front.get("topic_id", "")
+            text = f.read_text(encoding="utf-8-sig")
+            if not (rest := stage.take(f.name, text)).strip():
+                continue
+            english.append(rest)
+            tid = parse(f, "pasted", text=text).front.get("topic_id", "")
             adir = f.parent / "assets"
             if tid and adir.is_dir():
                 sibling[tid] = {p.name: p.read_bytes() for p in sorted(adir.iterdir()) if p.is_file() and not is_noise(p.name)}
-        text = "\n\n".join(f.read_text(encoding="utf-8-sig") for f in files)
-        return text, sibling, _flat_assets(base)
+        if stage.dir is not None:
+            stage.take_others(base)
+        return "\n\n".join(english), sibling, _flat_assets(base), stage.dir
+    except BaseException:
+        stage.remove()
+        raise
     finally:
         if tmp is not None:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+class _Translations:
+    """The translated files in an intake source, staged for bcn translation's import under its
+    names: a translated topic as <topic_id>.zh.md (wherever and however it was named), any
+    other .zh.md by its own name (an assignment, activity or extra, or diagram words)."""
+
+    def __init__(self) -> None:
+        self.dir: Path | None = None
+
+    def _put(self, rel: str, data: bytes) -> None:
+        if self.dir is None:
+            self.dir = Path(tempfile.mkdtemp(prefix="bcn-intake-zh-"))
+        dest = self.dir / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists() and dest.read_bytes() != data:
+            raise Fail("INTAKE_TRANSLATED", f"The source has two different translations for {rel}; nothing was imported.",
+                       hint="Send only one of them.")
+        dest.write_bytes(data)
+
+    def take(self, name: str, text: str) -> str:
+        """Stage what in this .md file is translated; return the rest, the English."""
+        blocks = split_topics(text)
+        if not blocks:
+            if name.lower().endswith(".zh.md"):
+                self._put(name, text.encode("utf-8"))
+                return ""
+            return text
+        english = []
+        for _, block in blocks:
+            front = parse(Path("pasted.md"), "pasted", text=block).front
+            tid = str(front.get("topic_id", ""))
+            if is_translated(front, name, block) and TOPIC_ID_RE.match(tid):
+                self._put(f"{tid}.zh.md", block.encode("utf-8"))
+            else:
+                english.append(block)  # a translated one without a valid topic_id is refused by run()
+        return text if len(english) == len(blocks) else "\n\n".join(english)
+
+    def take_others(self, base: Path) -> None:
+        """What came back with the translations: .zh.srt files and <topic_id>.images/ folders."""
+        from .translation import _returned_image
+        for f in sorted(base.rglob("*")):
+            if not f.is_file() or is_noise(f.name) or "__MACOSX" in f.parts:
+                continue
+            if f.name.lower().endswith(".zh.srt"):
+                self._put(f.name, f.read_bytes())
+            elif image := _returned_image(f.relative_to(base).parts):
+                self._put(f"{image[0]}.images/{image[1]}", f.read_bytes())
+
+    def remove(self) -> None:
+        if self.dir is not None:
+            shutil.rmtree(self.dir, ignore_errors=True)
+            self.dir = None
+
+
+def _import_translations(env: Envelope, target: Target, folder: Path, dry_run: bool) -> None:
+    """The translations in the source, through bcn translation's import (as Transfer hands
+    over a translator's returns), their results added to this intake's."""
+    from . import translation as xl
+    sub = Envelope("translation", target.rel, target.root)
+    xl._import(sub, target, str(folder), None, dry_run=dry_run)
+    done = "would_translate" if dry_run else "translated"
+    for r in sub.results:
+        r.extra["kind"] = "translation"
+        r.extra.setdefault("action", done if r.ok else f"{done}_with_problems")
+    env.results.extend(sub.results)
+    env.diagnostics.extend(sub.diagnostics)
+    if sub.extra.get("return_to_translator"):
+        env.extra["return_to_translator"] = sub.extra["return_to_translator"]
 
 
 def split_topics(text: str) -> list[tuple[int, str]]:
@@ -251,7 +356,14 @@ def split_topics(text: str) -> list[tuple[int, str]]:
 
 
 def run(args: argparse.Namespace, env: Envelope, target: Target) -> None:
-    text, sibling_assets, flat_assets = _read_source(args.source, target.root)
+    text, sibling_assets, flat_assets, translations = _read_source(args.source, target.root)
+    if translations is not None:
+        try:
+            _import_translations(env, target, translations, args.dry_run)
+        finally:
+            shutil.rmtree(translations, ignore_errors=True)
+        if not split_topics(text):
+            return  # only translations: nothing for the English part to do
     if args.assets_source:
         extra_base, extra_tmp = _extract(args.assets_source, target.root)
         try:
@@ -273,6 +385,15 @@ def run(args: argparse.Namespace, env: Envelope, target: Target) -> None:
         if not TOPIC_ID_RE.match(tid):
             r.diagnostics.append(Diagnostic("MD_TOPIC_ID_FORMAT", f"The topic starting at pasted line {first_line} has topic_id '{tid}'.",
                                             file="pasted", line=first_line))
+            r.ok = False
+            continue
+        if is_translated(p.front, text=block):
+            # Never compared with, or written over, the English topic.md.
+            r.diagnostics.append(Diagnostic("INTAKE_TRANSLATED", f"{tid} is a translation (its front matter says lang: zh, or it is "
+                                            "written mostly in Chinese); intake only takes English topic.md, so nothing was written.",
+                                            topic=tid, hint="Send it as a file named <topic_id>.zh.md in a folder or .zip; it is then "
+                                            "imported as the topic's Mandarin slides."))
+            r.extra["action"] = "refused"
             r.ok = False
             continue
         m, u, c = tid.split("-")

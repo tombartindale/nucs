@@ -517,7 +517,8 @@ function buildServer(call: Call, fetchFile: FetchFile): McpServer {
     `Import the module content at ${path} into NUCS.\n\n`
     + `1. import_from_disk(path: "${path}", check_only: true). Embedded images in the markdown are extracted by NUCS itself.\n`
     + `2. Summarise for me: topics found and where they go, any not in the course map, any that differ from what is stored `
-    + `(show the diffs), and the validation errors and warnings by topic.\n`
+    + `(show the diffs), and the validation errors and warnings by topic. Translations in it are imported as Mandarin `
+    + `(kind: translation): name any Mandarin they would replace, and what would go back to the translator.\n`
     + `3. Format-only problems I could fix by re-sending are worth naming, but never rewrite the developer's wording yourself.\n`
     + `4. Ask me before importing. Then import_from_disk(path: "${path}", check_only: false). Only use replace: true for topics I `
     + `have explicitly agreed to overwrite after seeing their diff.\n`

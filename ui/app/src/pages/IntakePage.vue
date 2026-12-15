@@ -11,7 +11,9 @@ import { confirm } from '@/composables/confirm';
 import { useBeacon } from '@/stores/beacon';
 
 const LABEL: Record<string, string> = { written: 'written', unchanged: 'already identical', exists_differs: 'exists and differs: not written',
-  replaced: 'replaced', would_replace: 'would replace', refused: 'refused: not in module map', would_write: 'would be written' };
+  replaced: 'replaced', would_replace: 'would replace', refused: 'refused: not in module map', would_write: 'would be written',
+  translated: 'Mandarin translation placed', translated_with_problems: 'Mandarin translation placed, with problems',
+  would_translate: 'Mandarin translation: would be placed', would_translate_with_problems: 'Mandarin translation: has problems' };
 const DRAFT = 'intake-draft';
 const beacon = useBeacon();
 
@@ -109,7 +111,8 @@ function onDrop(e: DragEvent) { over.value = false; void submitFile(e.dataTransf
 
 const errsFor = (topic: string) => ((env.value?.diagnostics || []) as Diagnostic[]).filter((d) => d.topic === topic && !d.code.startsWith('INTAKE_'));
 const diffClass = (l: string) => (l.startsWith('+') && !l.startsWith('+++') ? 'add' : l.startsWith('-') && !l.startsWith('---') ? 'del' : l.startsWith('@@') ? 'hunk' : '');
-const good = (action: unknown) => ['written', 'unchanged', 'replaced', 'would_write', 'would_replace'].includes(action as string);
+const good = (action: unknown) => ['written', 'unchanged', 'replaced', 'would_write', 'would_replace', 'translated', 'would_translate']
+  .includes(action as string);
 </script>
 
 <template>
