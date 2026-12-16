@@ -39,6 +39,7 @@ from ..media import ffmpeg, loudness, probe
 from ..progress import TopicProgress, run as run_proc
 from ..runner import require_input, require_step, run_topics, try_skip
 from ..tree import DEFAULT_LAYOUT, Target, Topic
+from .bumpers import title_unchanged
 
 HELP = "composite video: what package delivers"
 
@@ -521,6 +522,9 @@ def _compose(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, args: arg
         # one bcn bumpers always makes, so a topic with it and not this size is missing one.
         has_own = any(t.bumper(kind, lang, res).is_file() for res in {None, *res_of.values()} for kind in ("intro", "outro"))
         rerun = f"bcn bumpers{' --lang ' + lang if lang != 'en' else ''}"
+        # The script counts only through its title, the one part of it a bumper shows: the same
+        # rule bcn bumpers, status and package use, so an edit elsewhere leaves them current.
+        script = [] if title_unchanged(t, lang) else [t.src(lang)]
         problems: list[tuple[str, str | None, str | None]] = []  # (message, file, hint)
         for (W, H) in sorted(sizes_needed):
             res = res_of[(W, H)]
@@ -530,7 +534,7 @@ def _compose(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, args: arg
                 if has_own:
                     if not made.is_file():
                         problems.append((f"The topic has no {kind} at {W}x{H}.", str(made.relative_to(t.dir)), f"Run {rerun} again."))
-                    elif not fsutil.is_fresh([made], [t.src(lang)]):
+                    elif not fsutil.is_fresh([made], script):
                         problems.append((f"The topic's {kind} ({W}x{H}) is older than {t.src(lang).name}.", str(made.relative_to(t.dir)),
                                          f"Run {rerun} again."))
                     else:
