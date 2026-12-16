@@ -196,9 +196,51 @@
    },
    {
     "area": "DOCPDF",
+    "code": "DOCPDF_COVER_INCOMPLETE",
+    "description": "An assignment brief's cover has empty cells, printed as Not set: its front matter is missing them.",
+    "level": "warn"
+   },
+   {
+    "area": "DOCPDF",
     "code": "DOCPDF_NOTHING",
     "description": "No assignment, activity or published reading list was found in scope.",
     "level": "info"
+   },
+   {
+    "area": "DOCPDF",
+    "code": "DOCPDF_POLICY_UNTRANSLATED",
+    "description": "A Mandarin assignment brief ends with the English policy text, because assignment-policy.zh.md does not exist.",
+    "level": "warn"
+   },
+   {
+    "area": "DOCPDF",
+    "code": "DOCPDF_POLICY_ZH_OUTDATED",
+    "description": "assignment-policy.zh.md is older than the English policy text it translates.",
+    "level": "warn"
+   },
+   {
+    "area": "DOC",
+    "code": "DOC_AI_USE_OPTION",
+    "description": "An assignment brief's Acceptable AI use section does not pick exactly one option, or its table does not match it.",
+    "level": "error"
+   },
+   {
+    "area": "DOC",
+    "code": "DOC_AI_USE_VALUE",
+    "description": "A use in an assignment brief's table of permitted AI uses is not answered Yes or No.",
+    "level": "error"
+   },
+   {
+    "area": "DOC",
+    "code": "DOC_DETAILS_LABEL",
+    "description": "An assignment brief's front matter has a key that is not on its cover.",
+    "level": "warn"
+   },
+   {
+    "area": "DOC",
+    "code": "DOC_DETAILS_MISSING",
+    "description": "An assignment brief's front matter is missing some of its cover's details.",
+    "level": "warn"
    },
    {
     "area": "DOC",
@@ -238,6 +280,12 @@
    },
    {
     "area": "DOC",
+    "code": "DOC_PLACEHOLDER",
+    "description": "An assignment brief still has a [bracketed] template placeholder.",
+    "level": "error"
+   },
+   {
+    "area": "DOC",
     "code": "DOC_TOPIC_NOT_IN_MAP",
     "description": "A topic is not listed in the course map.",
     "level": "error"
@@ -247,6 +295,12 @@
     "code": "EDIT_CONFLICT",
     "description": "The file changed on disk while it was being edited; the edit was not saved.",
     "level": "error"
+   },
+   {
+    "area": "EDIT",
+    "code": "EDIT_DELETED",
+    "description": "An assignment brief was deleted; its text is kept in .history/.",
+    "level": "info"
    },
    {
     "area": "EDIT",
@@ -355,6 +409,12 @@
     "code": "INTAKE_REPLACED",
     "description": "The topic file already existed and differed; it was overwritten because --replace was set.",
     "level": "warn"
+   },
+   {
+    "area": "INTAKE",
+    "code": "INTAKE_TRANSLATED",
+    "description": "A translated topic cannot be taken as English: intake refused it, so the English topic.md is untouched.",
+    "level": "error"
    },
    {
     "area": "INTAKE",
@@ -559,6 +619,18 @@
     "code": "MODULE_EXISTS",
     "description": "A module with that code already exists, so it was not created.",
     "level": "error"
+   },
+   {
+    "area": "OVERVIEW",
+    "code": "OVERVIEW_EMPTY",
+    "description": "The course map has no unit sections to summarise in the module overview.",
+    "level": "info"
+   },
+   {
+    "area": "OVERVIEW",
+    "code": "OVERVIEW_EXISTS",
+    "description": "The module overview (extra-module-overview.md) already exists and was not replaced; --force replaces it.",
+    "level": "info"
    },
    {
     "area": "PACKAGE",
@@ -967,6 +1039,12 @@
     "code": "XL_UNKNOWN_FILE",
     "description": "A returned file does not name a known topic.",
     "level": "warn"
+   },
+   {
+    "area": "XL",
+    "code": "XL_WOULD_IMPORT",
+    "description": "A translated file would be placed; this was a dry run, so nothing was written.",
+    "level": "info"
    }
   ],
   "doctor": {
