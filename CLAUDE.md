@@ -13,7 +13,7 @@ Each change gets its own branch, merged back into `main` when done.
 3. **Commit.** Usually one commit per change. Stage only the files belonging to the change: leave unrelated local edits (e.g. `TODO`) alone.
    - Subject: imperative, sentence case, no trailing full stop, describing the effect (e.g. "Drive the teleprompter from a knob pad").
    - Body: wrapped prose saying what changed for the user and why, including anything non-obvious (new DB columns, fixtures, protocol bumps).
-4. **Merge** into `main` with `git checkout main && git merge --no-ff <branch>`, keeping the default message "Merge <branch> into main". Keep the branch afterwards; don't delete it.
+4. **Merge** into `main` with `git checkout main && git merge --no-ff <branch> -m "Merge <branch> into main"` (that message, not git's default "Merge branch ..."). Keep the branch afterwards; don't delete it.
 5. **Don't push.** The user pushes `main` themselves.
 
 ## Remote runner protocol (`RUNNER_PROTOCOL`)
