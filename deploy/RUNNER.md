@@ -87,7 +87,7 @@ The runner takes these flags. Each can also be set as an environment variable.
 | --- | --- | --- | --- |
 | `--slots N` | `RUNNER_SLOTS` | 1 | Jobs at once. Each is one topic. |
 | `--threads N` | `RUNNER_THREADS` | cores ÷ slots | ffmpeg threads per job, so slots don't fight over cores. |
-| `--commands a,b` | `RUNNER_COMMANDS` | any | Only take these commands. |
+| `--commands a,b` | `RUNNER_COMMANDS` | any | Only take these commands. Leave it blank to take every command routed to runners; don't write `any`. |
 | `--labels a,b` | `RUNNER_LABELS` | none | Labels the server can require (see below). |
 | `--name X` | `RUNNER_NAME` | hostname | Name shown in the app (used at registration). |
 
