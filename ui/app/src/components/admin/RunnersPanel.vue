@@ -2,7 +2,7 @@
 // Remote runners: machines outside this server that take the heavy jobs routed to them
 // (see deploy/RUNNER.md), and where each command that can run on one is sent.
 import { computed, onMounted, onUnmounted, reactive, ref, shallowRef } from 'vue';
-import type { Prefs, Routing, RunnersResponse, RunnerTokenResponse } from '@beacon/shared';
+import type { Prefs, Routing, RunnerInfo, RunnersResponse, RunnerTokenResponse } from '@beacon/shared';
 import { api } from '@/api';
 import { confirm } from '@/composables/confirm';
 import { fmtAgo } from '@/format';
@@ -64,7 +64,9 @@ async function saveRouting() {
   saving.value = false;
 }
 
-const stale = (v: string) => !!data.value && data.value.server_version !== 'dev' && v !== data.value.server_version;
+// A runner on the server's protocol keeps taking jobs on an older build (Watchtower updates it);
+// only one on another protocol is refused, and needs attention.
+const olderBuild = (r: RunnerInfo) => !!data.value && data.value.server_version !== 'dev' && r.version !== data.value.server_version;
 
 onMounted(() => { void refresh(); timer = setInterval(() => void refresh(), 10_000); });
 onUnmounted(() => clearInterval(timer));
@@ -87,6 +89,10 @@ onUnmounted(() => clearInterval(timer));
       </div>
       <pre class="text-mono text-black q-pa-sm bg-grey-2 rounded-borders" style="white-space: pre-wrap; overflow-wrap: anywhere">{{ command }}</pre>
       <q-btn flat dense no-caps icon="content_copy" label="Copy" @click="copy(command)" />
+      <div class="text-caption text-grey-7 q-mt-sm">
+        This runner won't update itself. To have it follow this server's deploys automatically, use deploy/runner
+        (Docker Compose with Watchtower) and put this token in its .env instead.
+      </div>
     </q-card-section>
     <q-markup-table v-if="data?.runners.length" flat dense>
       <thead>
@@ -102,8 +108,9 @@ onUnmounted(() => clearInterval(timer));
           </td>
           <td class="text-right">{{ r.slots }}</td>
           <td class="text-right">{{ r.running }}</td>
-          <td class="text-caption text-mono" :class="{ 'text-negative': stale(r.version) }">
-            {{ (r.version || '—').slice(0, 12) }}<template v-if="stale(r.version)"> (update it)</template>
+          <td class="text-caption text-mono" :class="{ 'text-negative': !r.compatible, 'text-grey-7': r.compatible && olderBuild(r) }">
+            {{ (r.version || '—').slice(0, 12) }}<template v-if="!r.compatible"> (refused: update it)</template>
+            <template v-else-if="olderBuild(r)"> (older build)</template>
           </td>
           <td class="text-caption">{{ r.last_seen ? fmtAgo(r.last_seen, beacon.now) : 'never' }}</td>
           <td class="text-right"><q-btn flat dense size="sm" no-caps color="negative" label="Remove" @click="remove(r.id, r.name)" /></td>

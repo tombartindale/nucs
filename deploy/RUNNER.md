@@ -59,16 +59,16 @@ If you use an S3-compatible store with its own STS endpoint instead of AWS, set 
 
 In the app, go to **Admin → Runners → Add a runner**. This gives a one-time registration token, valid for 24 hours, and a `docker run` line you can copy.
 
-On the runner machine, use [`deploy/runner/`](runner/docker-compose.yml). It runs the **same image as the server**:
+On the runner machine, use [`deploy/runner/`](runner/docker-compose.yml). It runs the **same image as the server**, plus Watchtower to keep that image up to date:
 
 ```sh
 cp deploy/runner/.env.example deploy/runner/.env   # NUCS_URL, the token, slots
 cd deploy/runner && docker compose up -d && docker compose logs -f
 ```
 
-After you deploy a new server build, run `docker compose pull && docker compose up -d` there as well.
+You don't need to touch the runner machine after a server deploy; see **Version** below.
 
-If you'd rather not use compose, this plain `docker run` is equivalent:
+If you'd rather not use compose, this plain `docker run` does the same, but **without** automatic updates:
 
 ```sh
 docker run -d --name beacon-runner --restart unless-stopped \
@@ -93,7 +93,13 @@ The runner takes these flags. Each can also be set as an environment variable.
 
 **Sizing.** A full compose at 1080p uses roughly 1–1.5 GB of RAM and as much CPU as it is given. For example, a 16-core / 64 GB machine is comfortable at `--slots 4`. With Docker Desktop on a Mac, set its VM's CPU and memory limits to match.
 
-**Version.** The server refuses jobs to a runner built from a different image than its own (`BEACON_VERSION`, the commit). This is because the snapshot and output formats must match. After deploying, pull the image on the runner machine too. **Admin → Runners** flags any runner that is out of date.
+**Version.** A runner and the server only have to agree on `RUNNER_PROTOCOL` ([`ui/server/src/runner-protocol.ts`](../ui/server/src/runner-protocol.ts)). This number covers the job spec, the hand-off archives and the bcn flags a runner builds. Bump it only when one of those changes in a way an older runner would get wrong. The comment beside it lists what counts.
+
+- **Same protocol, older build.** The runner keeps taking jobs. **Admin → Runners** shows it as *older build*. Its bcn, ffmpeg and Chrome are the older ones until it updates, so its outputs can differ slightly from the server's.
+- **Different protocol.** The server refuses it jobs, and **Admin → Runners** shows it in red. Commands set to *a runner when one is online* run on the server meanwhile. Commands set to *runners only* wait.
+- **A runner from before protocols existed** must still be on exactly the server's build (`BEACON_VERSION`, the commit).
+
+**Updates.** Watchtower checks for a new `:latest` image every `RUNNER_UPDATE_INTERVAL` seconds (default 300) and then recreates the runner. It waits while a job is running and tries again at its next check, so a deploy never cuts a compose short. If the image on ghcr.io is private, set `GHCR_USER` and `GHCR_TOKEN` (a token with `read:packages`) in `.env`. To update by hand instead, run `docker compose pull && docker compose up -d`.
 
 ## 3. Choose what runs where
 

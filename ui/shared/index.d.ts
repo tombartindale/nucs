@@ -203,6 +203,9 @@ export interface JobDetail extends JobSummary {
 /** A machine that takes remote jobs (an administrator registers it; see deploy/RUNNER.md). */
 export interface RunnerInfo {
   id: string; name: string; labels: string[]; commands: string[]; slots: number; version: string;
+  protocol: number | null;
+  /** Given jobs: on this server's runner protocol. False means it must be updated before it takes any. */
+  compatible: boolean;
   created: string; last_seen: string | null; online: boolean; running: number;
 }
 
@@ -211,6 +214,7 @@ export interface RunnersResponse {
   runners: RunnerInfo[];
   remote_commands: string[];     // commands that can be routed to a runner at all
   server_version: string;
+  server_protocol: number;
 }
 export interface RunnerTokenResponse { token: string; expires: string }
 export interface BootResponse {

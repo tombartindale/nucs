@@ -12,6 +12,7 @@ import { DB, type RunnerRow } from './db.js';
 import { BadRequest, BcnError, Forbidden, StartupError } from './errors.js';
 import { JobQueue, LOCAL, type Placement } from './jobs.js';
 import { StatusCache } from './status.js';
+import { runnerCompatible } from './runner-protocol.js';
 import { now, sha1 } from './util.js';
 import { Watcher } from './watcher.js';
 
@@ -233,7 +234,8 @@ export class App {
   async runnerFor(command: string, requires: string[]): Promise<RunnerRow | null> {
     const since = now(new Date(Date.now() - RUNNER_ONLINE_MS));
     const res = await this.db.pool.query<RunnerRow>('SELECT * FROM runners WHERE NOT revoked AND last_seen >= $1', [since]);
-    return res.rows.find((r) => runnerTakes(r, command, requires)) ?? null;
+    // A runner on another protocol still reports in, but is refused jobs: don't count on it.
+    return res.rows.find((r) => runnerCompatible(r.protocol, r.version) && runnerTakes(r, command, requires)) ?? null;
   }
 
   /** The topic directories at or under a target, e.g. KV7015/U01 -> KV7015/U01/T01, KV7015/U01/T02. */

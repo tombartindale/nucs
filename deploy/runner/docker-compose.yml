@@ -7,8 +7,9 @@
 #
 # It only connects out to NUCS_URL and the media bucket: no ports, no database, no
 # programme volume, and no AWS keys (the server issues temporary ones for each job).
-# The image must be the same build as the server's, or the server refuses it jobs: after
-# deploying the server, `docker compose pull && docker compose up -d` here too.
+# Watchtower (below) keeps the runner on the server's latest image by itself, so a server deploy
+# needs nothing done here. The server only refuses jobs to a runner on another RUNNER_PROTOCOL
+# (ui/server/src/runner-protocol.ts); until Watchtower catches up, it keeps working.
 services:
   runner:
     image: ${BEACON_IMAGE:-ghcr.io/tombartindale/nucs}:${BEACON_IMAGE_TAG:-latest}
@@ -29,6 +30,13 @@ services:
     volumes:
       - runner-scratch:/data/scratch
     restart: unless-stopped
+    labels:
+      # Only this container is updated by Watchtower, never anything else on the machine.
+      com.centurylinklabs.watchtower.enable: "true"
+      # Wait while a job is running (each has a job-<id> workspace until it finishes): exit 75
+      # tells Watchtower to skip this check and try again at the next one. A runner the server
+      # refuses for its protocol takes no jobs, so it is always free to update.
+      com.centurylinklabs.watchtower.lifecycle.pre-update: "sh -c 'ls -d /data/scratch/job-* >/dev/null 2>&1 && exit 75 || exit 0'"
     # SIGTERM stops the runner taking jobs and interrupts the ones it has; give bcn a moment
     # to clean up before Docker kills it.
     stop_grace_period: 30s
@@ -37,6 +45,25 @@ services:
         limits:
           # Roughly 1–1.5 GB per slot for a 1080p compose; leave headroom for the OS.
           memory: ${RUNNER_MEMORY:-8G}
+
+  # Pulls the runner's image every few minutes and recreates the runner when it changes. Outbound
+  # only, like the runner. The maintained fork: the original containrrr/watchtower is archived
+  # and cannot talk to Docker 29+.
+  watchtower:
+    image: nickfedor/watchtower:latest
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_LIFECYCLE_HOOKS: "true"
+      WATCHTOWER_POLL_INTERVAL: ${RUNNER_UPDATE_INTERVAL:-300}
+      WATCHTOWER_CLEANUP: "true"
+      # Matches stop_grace_period above.
+      WATCHTOWER_TIMEOUT: 30s
+      # Only if the image is private: a GitHub user and a token with read:packages.
+      REPO_USER: ${GHCR_USER:-}
+      REPO_PASS: ${GHCR_TOKEN:-}
 
 volumes:
   runner-scratch:

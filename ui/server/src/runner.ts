@@ -2,8 +2,9 @@
 // bcn for them on this machine, and reports back — like a CI system's self-hosted runner.
 // It only makes outbound HTTPS requests to the server (runner-api.ts) and reaches video
 // through the media bucket with temporary credentials the server issues for each job; it
-// needs no AWS keys, database, Redis or programme volume. Run it from the same image as the server, so bcn, ffmpeg and Chrome are
-// exactly the versions the server's own worker uses (see deploy/RUNNER.md):
+// needs no AWS keys, database, Redis or programme volume. Run it from the server's image, so bcn,
+// ffmpeg and Chrome match the server's own worker. The server only insists on the same
+// RUNNER_PROTOCOL (runner-protocol.ts); Watchtower keeps the image current (deploy/RUNNER.md):
 //
 //   node /app/ui/server/dist/runner.js [--slots N] [--labels a,b] [--commands compose] [--threads N] [--name NAME]
 //
@@ -21,6 +22,7 @@ import type { AnyEnvelope, JobArgs } from '@beacon/shared';
 import { bcnArgv, invokeBcn } from './bcn-invoke.js';
 import { locateBcn } from './bcn.js';
 import { LOG_LINES } from './dispatch.js';
+import { RUNNER_PROTOCOL } from './runner-protocol.js';
 import { pyJson, sleep } from './util.js';
 
 const CLAIM_TIMEOUT_MS = 40_000;   // the server holds a claim open for up to 25 s
@@ -103,7 +105,7 @@ class Runner {
       if (/^job-\d+$/.test(d)) rmSync(join(this.o.scratch, d), { recursive: true, force: true });
     }
     this.log(`runner ${this.o.name}: ${this.o.slots} slot(s), ${this.o.threads} thread(s) each, `
-      + `labels [${this.o.labels.join(', ')}], commands [${this.o.commands.join(', ') || 'any'}], version ${this.o.version}`);
+      + `labels [${this.o.labels.join(', ')}], commands [${this.o.commands.join(', ') || 'any'}], version ${this.o.version}, protocol ${RUNNER_PROTOCOL}`);
     await Promise.all(Array.from({ length: this.o.slots }, (_, i) => this.slot(i)));
   }
 
@@ -116,7 +118,7 @@ class Runner {
     while (!this.stopping) {
       try {
         const { status, json } = await this.api('/api/runner/claim',
-          { labels: this.o.labels, commands: this.o.commands, slots: this.o.slots, version: this.o.version }, CLAIM_TIMEOUT_MS);
+          { labels: this.o.labels, commands: this.o.commands, slots: this.o.slots, version: this.o.version, protocol: RUNNER_PROTOCOL }, CLAIM_TIMEOUT_MS);
         if (status === 204) continue;
         if (status !== 200) {
           this.log(`slot ${n}: the server refused a claim (${status}): ${json.error ?? ''}`);
