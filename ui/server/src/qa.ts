@@ -118,7 +118,16 @@ export function buildQaItems(env: StatusEnvelope, reviews: Map<string, QaReviewR
   return items.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 }
 
-export function toQaComment(r: QaCommentRow, me: string | null): QaComment {
+/** A comment is about an earlier version when the item's file has changed since it was written
+ *  (re-composed, or the document edited): judged by the file's mtime saved with the comment,
+ *  else, for comments from before that was saved, by when the comment was written. */
+function earlierVersion(r: QaCommentRow, mtime: string | null): boolean {
+  const now = mtime ? Date.parse(mtime) : NaN;
+  const then = Date.parse(r.item_mtime ?? r.at);
+  return Number.isFinite(now) && Number.isFinite(then) && now > then;
+}
+
+export function toQaComment(r: QaCommentRow, me: string | null, mtime: string | null = null): QaComment {
   return {
     id: r.id, item: r.item, body: r.body, kind: (r.kind === 'suggestion' ? 'suggestion' : 'comment'),
     anchorT: r.anchor_t, anchorLine: r.anchor_line, by: r.by, at: r.at,
@@ -126,6 +135,7 @@ export function toQaComment(r: QaCommentRow, me: string | null): QaComment {
     mine: !!me && r.by.toLowerCase() === me.toLowerCase(),
     via: r.via === 'claude' ? 'claude' : null,
     original: r.original ?? null,
+    earlierVersion: earlierVersion(r, mtime),
   };
 }
 

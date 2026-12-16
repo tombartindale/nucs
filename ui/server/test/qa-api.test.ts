@@ -113,6 +113,20 @@ describe('QA API', () => {
     expect((await get<QaItemResponse>(ACTIVITY)).item.changedSinceReview).toBe(true);
   });
 
+  it('marks comments written before the video was composed again as about an earlier version', async () => {
+    const added = await send(`${path(VIDEO)}/comments`, 'POST', { body: 'Subtitle late', anchorT: 3 });
+    const c = added.body.comments[added.body.comments.length - 1];
+    expect(c.earlierVersion).toBe(false);
+    const recomposed = new Date(Date.now() + 180_000);
+    utimesSync(join(b.root, 'KV7015/U01/T01/build/composed.zh.mp4'), recomposed, recomposed);
+    await fetch(`${b.url}/api/status/refresh`, { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' } });
+    const after = await get<QaItemResponse>(VIDEO);
+    expect(after.comments.find((x) => x.id === c.id)).toMatchObject({ earlierVersion: true, body: 'Subtitle late', resolved: false });
+    const fresh = await send(`${path(VIDEO)}/comments`, 'POST', { body: 'Still late' });
+    expect(fresh.body.comments[fresh.body.comments.length - 1].earlierVersion).toBe(false);
+    for (const x of fresh.body.comments) await send(`/api/qa/comments/${x.id}`, 'DELETE');
+  });
+
   it('refuses bad input', async () => {
     expect((await send(`${path(VIDEO)}/status`, 'PUT', { status: 'done' })).status).toBe(400);
     expect((await send(`${path(VIDEO)}/comments`, 'POST', { body: '   ' })).status).toBe(400);

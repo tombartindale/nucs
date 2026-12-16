@@ -330,6 +330,9 @@ export interface QaComment {
   via: 'claude' | null;
   /** A suggestion made by selecting text: the Mandarin wording it replaces (body is the new wording). */
   original: string | null;
+  /** Written about an earlier version of the file: it has been re-composed or edited since, so the
+   *  comment (and its anchor) may no longer apply. */
+  earlierVersion: boolean;
 }
 /** An agreed change, remembered so the same wording can be offered wherever the phrase turns up again. */
 export interface QaMemory {

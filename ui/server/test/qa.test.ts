@@ -118,7 +118,7 @@ describe('buildQaItems', () => {
 describe('toQaComment', () => {
   const row: QaCommentRow = {
     id: 1, item: 'video:KV7015-U01-T01', body: 'Tone is off', kind: 'suggestion', anchor_t: 12.5, anchor_line: null,
-    by: 'Reviewer@x.org', at: '2026-11-01T00:00:00Z', resolved: false, resolved_by: null, resolved_at: null, via: null, original: null,
+    by: 'Reviewer@x.org', at: '2026-11-01T00:00:00Z', resolved: false, resolved_by: null, resolved_at: null, via: null, original: null, item_mtime: null,
   };
   it('marks the signed-in author\'s own comments, ignoring case', () => {
     expect(toQaComment(row, 'reviewer@x.org')).toMatchObject({ mine: true, kind: 'suggestion', anchorT: 12.5 });
@@ -132,6 +132,15 @@ describe('toQaComment', () => {
   it('carries the wording a suggestion replaces', () => {
     expect(toQaComment(row, null).original).toBeNull();
     expect(toQaComment({ ...row, original: '课题' }, null).original).toBe('课题');
+  });
+  it('marks a comment written before the file last changed as about an earlier version', () => {
+    const at = { ...row, item_mtime: '2026-11-01T10:00:00Z' };
+    expect(toQaComment(at, null, '2026-11-01T10:00:00.000Z').earlierVersion).toBe(false);
+    expect(toQaComment(at, null, '2026-11-02T09:00:00.000Z').earlierVersion).toBe(true);
+    expect(toQaComment(at, null, null).earlierVersion).toBe(false);
+    // Comments saved before item_mtime existed fall back to when they were written.
+    expect(toQaComment(row, null, '2026-10-31T00:00:00Z').earlierVersion).toBe(false);
+    expect(toQaComment(row, null, '2026-11-03T00:00:00Z').earlierVersion).toBe(true);
   });
 });
 

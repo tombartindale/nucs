@@ -342,7 +342,7 @@ function buildServer(call: Call, fetchFile: FetchFile): McpServer {
     title: 'QA item',
     description: 'One QA item with its verdict and every comment (id, text, kind, anchor, author, resolved). For a video, read its script '
       + 'with get_topic / get_topic_source and its Mandarin subtitles with get_subtitles(lang zh), whose times are before the intro: add this item\'s srtOffset to get video time; for a document (activity, brief, extra), read_document its path '
-      + 'and its pathEn, the English it translates. englishChanged: the English has changed since this Mandarin was translated.',
+      + 'and its pathEn, the English it translates. englishChanged: the English has changed since this Mandarin was translated. A comment\'s earlierVersion: it was written about an earlier version of the file, so check whether it still applies before acting on it.',
     inputSchema: { item: QA_ITEM_ID },
     annotations: { readOnlyHint: true },
   }, tool(async ({ item }: { item: string }) => call<QaItemResponse>('GET', `/api/qa/item/${encodeURIComponent(item)}`)));
