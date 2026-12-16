@@ -4,7 +4,7 @@
 // where the scope is visible, and say what they will do before they run.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router';
-import type { JobSummary, LangState, ModulePlanResponse, StepState, TopicMark, TopicStatus } from '@beacon/shared';
+import type { DocPdfInfo, JobSummary, LangState, ModulePlanResponse, StepState, TopicMark, TopicStatus } from '@beacon/shared';
 import AssessmentsDialog from '@/components/AssessmentsDialog.vue';
 import ClaudeProjectDialog from '@/components/ClaudeProjectDialog.vue';
 import PageHeader from '@/components/PageHeader.vue';
@@ -13,7 +13,7 @@ import StateChip from '@/components/StateChip.vue';
 import { api, ApiError, fileUrl } from '@/api';
 import { confirm } from '@/composables/confirm';
 import { fmtAgo, fmtMinutes, LANG_NAME, plural, STAGE_LABEL, STEP_HELP, topicPath } from '@/format';
-import { bumperStatus, markDone, markImplied, translated } from '@/progress';
+import { bumperStatus, type DocGroup, markDone, markImplied, type ModuleDoc, moduleDocs, translated } from '@/progress';
 import { useBeacon } from '@/stores/beacon';
 
 const BULK = ['validate', 'render', 'script', 'bumpers', 'cues', 'subtitles', 'compose', 'package'];
@@ -34,11 +34,14 @@ const projectOpen = ref(route.query.project === '1');
 const env = computed(() => beacon.status);
 const rows = computed(() => (env.value?.results || []).filter((r) => r.module === props.module));
 const m = computed(() => env.value?.summary.modules[props.module]);
-const units = computed(() => [...new Set(rows.value.map((r) => r.unit))].sort());
+const docs = computed(() => moduleDocs(m.value, props.module));
+const unitDocs = computed(() => docs.value.filter((d) => d.unit));
+// A unit with only documents (an activity, a unit extra) and no topics yet still gets its block.
+const units = computed(() => [...new Set([...rows.value.map((r) => r.unit), ...unitDocs.value.map((d) => d.unit!)])].sort());
 const codes = computed(() => [...new Set(rows.value.map((r) => r.code))].sort());
 const grid = computed(() => units.value.map((unit) => ({
   unit, topics: rows.value.filter((x) => x.unit === unit).sort((a, b) => a.code.localeCompare(b.code)),
-  activity: (m.value?.documents || []).find((d) => d.path === `${props.module}/${unit}/activity.md`) ?? null,
+  docs: unitDocs.value.filter((d) => d.unit === unit),
 })));
 const cols = computed(() => beacon.boot?.prefs.module_columns || { en: true, zh: true });
 // Translated languages only: English is the source, shown as the three "awaiting" columns.
@@ -311,7 +314,6 @@ async function uploadPublishedReadingList(file: File | undefined) {
 // Additional documents (extra-<name>.md in the module or a unit): only translated, never
 // checked or delivered, so all there is to show is whether each translation is in.
 const extras = computed(() => m.value?.extras ?? []);
-const extrasTranslated = computed(() => extras.value.filter((x) => x.translated).length);
 const zhPath = (path: string) => path.replace(/\.md$/, '.zh.md');
 const fileName = (path: string) => path.split('/').slice(1).join('-');
 
@@ -337,7 +339,89 @@ async function draftOverview() {
 }
 
 
-const briefCount = computed(() => (m.value?.documents || []).filter((d) => /\/assignment-\d+\.md$/.test(d.path) && d.exists).length);
+// The module's documents, in the same table as the topics. A unit's own (its activity and any
+// extra-<name>.md in the unit folder) sit in that unit's block after its videos; the module-wide
+// ones come before the units, one group each for the module map and reading list, the assessment
+// briefs and the additional documents, each heading carrying that group's actions. Each row
+// shows the English (its checks), the Mandarin (in, out of date or waited for) and the PDFs,
+// in the columns the topics use for script, translation and composed video.
+// The module map and reading list rows show even before they exist: the reading list's menu
+// is how it is first extracted and published.
+const mapRows = computed<ModuleDoc[]>(() => [
+  ...(moduleMap.value ? [{ path: moduleMap.value.path, label: 'Module map', group: 'map' as const, unit: null, en: moduleMap.value,
+    zh: null, translatable: false, translated: false, stale: false }] : []),
+  ...(publishedReadingList.value ? [{ path: publishedReadingList.value.path, label: 'Reading list', group: 'map' as const, unit: null,
+    en: publishedReadingList.value, zh: null, translatable: false, translated: false, stale: false }] : []),
+]);
+const DOC_GROUPS: Array<{ key: DocGroup; label: string; icon: string }> = [
+  { key: 'map', label: 'Module map & reading list', icon: 'map' },
+  { key: 'assessment', label: 'Assessments', icon: 'assignment' },
+  { key: 'extra', label: 'Additional documents', icon: 'description' },
+];
+const docGroups = computed(() => DOC_GROUPS.map((g) => {
+  const items = g.key === 'map' ? mapRows.value : docs.value.filter((d) => d.group === g.key && !d.unit);
+  const tr = items.filter((d) => d.translatable);
+  return { ...g, items, translatable: tr.length, translated: tr.filter((d) => d.translated).length, stale: tr.filter((d) => d.stale).length };
+// A group shows when it has rows, or when its heading can make the first one.
+}).filter((g) => g.items.length || g.key === 'assessment' || (g.key === 'extra' && moduleMap.value?.exists)));
+const docName = (d: ModuleDoc) => d.path.split('/').slice(1).join('/');
+// Within its unit's block a unit document needs no unit in its name.
+const docLabel = (d: ModuleDoc) => d.group === 'activity' ? 'Activity' : d.unit ? d.path.split('/').pop()! : d.label;
+// Every block of the table in order: the module-wide document groups, then the units (videos,
+// then that unit's documents).
+const sections = computed(() => [
+  ...docGroups.value.map((g) => ({ ...g, kind: 'docs' as const, group: g.key, key: `docs-${g.key}`, unit: '', topics: [] as TopicStatus[] })),
+  ...grid.value.map((g) => ({ kind: 'unit' as const, key: g.unit, unit: g.unit, topics: g.topics, items: g.docs })),
+]);
+const isReadingList = (d: ModuleDoc) => d.path === `${props.module}/reading-list.md`;
+const docExists = (d: ModuleDoc) => d.group === 'extra' || !!d.en?.exists;
+function docEnglish(d: ModuleDoc): { icon: string; color: string; tip: string } {
+  if (!docExists(d)) return { icon: 'hourglass_empty', color: 'grey-6', tip: isReadingList(d) ? 'Not published yet' : 'Not written yet' };
+  const e = d.en;
+  if (e?.errors) return { icon: 'error', color: 'negative', tip: `English: ${plural(e.errors, 'error')}${e.warnings ? `, ${plural(e.warnings, 'warning')}` : ''}` };
+  if (e?.warnings) return { icon: 'warning', color: 'warning', tip: `English: ${plural(e.warnings, 'warning')}` };
+  return { icon: 'check_circle', color: 'positive', tip: d.en ? 'English in, no problems found' : 'English in' };
+}
+function docMandarin(d: ModuleDoc): { icon: string; color: string; tip: string } | null {
+  if (!d.translatable) return null;
+  if (!d.translated) return { icon: 'hourglass_empty', color: 'grey-6', tip: 'Waiting for the Mandarin' };
+  if (d.stale) return { icon: 'update', color: 'warning', tip: 'Mandarin out of date: the English changed after it was translated' };
+  if (d.zh?.errors) return { icon: 'error', color: 'negative', tip: `Mandarin: ${plural(d.zh.errors, 'error')}` };
+  if (d.zh?.warnings) return { icon: 'warning', color: 'warning', tip: `Mandarin: ${plural(d.zh.warnings, 'warning')}` };
+  return { icon: 'check_circle', color: 'positive', tip: 'Mandarin in the system' };
+}
+function pdfCell(pdf: DocPdfInfo | null | undefined, lang: 'en' | 'zh'): { icon: string; color: string; tip: string; href: string | null } | null {
+  if (!pdf) return null;
+  const name = `${LANG_NAME[lang]} PDF`;
+  if (!pdf.exists) return { icon: 'remove', color: 'grey-5', tip: `${name}: not made yet`, href: null };
+  return { icon: 'picture_as_pdf', color: pdf.stale ? 'warning' : 'positive', tip: `${name}${pdf.stale ? ': out of date' : ''} · click to download`,
+    href: fileUrl(pdf.path, null, `download=${props.module}-${pdf.path.split('/').pop()}`) };
+}
+// The show filters, for a document: the waits on scripts, filming and recordings are about
+// videos, so a document is dimmed by them; the others ask the same question of it.
+function docMatches(d: ModuleDoc) {
+  const f = state.filter;
+  if (f.wait && f.wait !== 'zh') return false;
+  if (f.wait === 'zh' && !(d.translatable && (!d.translated || d.stale))) return false;
+  if (f.stale && !(d.stale || d.en?.pdf?.stale || d.zh?.pdf?.stale || d.en?.quiz?.stale)) return false;
+  if (f.blocked && !(d.en?.errors || d.zh?.errors)) return false;
+  return true;
+}
+
+const briefsNeedPdfs = computed(() => docs.value.some((d) => d.group === 'assessment' && [d.en, d.zh].some((x) => x?.pdf && (!x.pdf.exists || x.pdf.stale))));
+const makingPdfs = ref(false);
+async function makeBriefPdfs() {
+  makingPdfs.value = true;
+  try {
+    const job = await beacon.runJob('docpdf', [props.module], {});
+    const done = await beacon.awaitJob(job.id);
+    if (done.state === 'done') beacon.toast('PDFs made.');
+    else beacon.toast('Some PDFs could not be made; see Jobs.', true);
+  } finally {
+    makingPdfs.value = false;
+  }
+}
+
 const assessmentsOpen = ref(route.query.assessments === '1');
 
 // The module map, the main module-wide document; assets.md is listed by status but unused.
@@ -487,139 +571,29 @@ async function sendReminder() {
     <div v-if="!env" class="text-grey-7 q-pa-lg">Reading the programme…</div>
     <div v-else-if="!m" class="text-grey-7 q-pa-lg">No module {{ module }}.</div>
     <template v-else>
-      <PageHeader stacked :title="`${module}${m.title ? ' · ' + m.title : ''}`" :crumbs="[{ label: 'Programme', to: '/' }, { label: module }]"
+      <PageHeader :title="`${module}${m.title ? ' · ' + m.title : ''}`" :crumbs="[{ label: 'Programme', to: '/' }, { label: module }]"
         :sub="`${m.topics} topics · waiting on ${waitingOn.script} scripts · ${waitingOn.recording} recordings · ${waitingOn.subtitles} subtitles`">
-        <StateChip v-if="m.blocked" kind="blocked" :label="`${m.blocked} blocked`" />
-        <StateChip v-if="m.stale" kind="stale" :label="`${m.stale} stale`" />
-        <StateChip v-if="m.cloud" kind="cloud" :label="`☁ ${m.cloud} cloud-only`" />
-        <q-btn v-if="quizzes.length" outline dense no-caps icon="quiz" label="Export quizzes to LMS" @click="exportQuizzes">
-          <q-tooltip max-width="320px">{{ STEP_HELP.qti }}</q-tooltip>
+        <!-- Icon buttons beside the title; the counts are badges. Blocked and stale switch on
+             the table's own filter for them. -->
+        <q-btn v-if="m.blocked" flat round dense icon="block" color="negative" :aria-label="`${m.blocked} blocked`" @click="state.filter.blocked = true">
+          <q-badge color="negative" floating>{{ m.blocked }}</q-badge>
+          <q-tooltip>{{ m.blocked }} blocked · click to show only those</q-tooltip>
         </q-btn>
-        <q-btn outline dense no-caps icon="smart_toy" label="Claude Project" @click="projectOpen = true">
+        <q-btn v-if="m.stale" flat round dense icon="update" color="warning" :aria-label="`${m.stale} stale`" @click="state.filter.stale = true">
+          <q-badge color="warning" text-color="black" floating>{{ m.stale }}</q-badge>
+          <q-tooltip>{{ m.stale }} stale · click to show only those</q-tooltip>
+        </q-btn>
+        <q-btn v-if="m.cloud" flat round dense icon="cloud" :aria-label="`${m.cloud} cloud-only`">
+          <q-badge color="grey-7" floating>{{ m.cloud }}</q-badge>
+          <q-tooltip>{{ m.cloud }} topics with cloud-only files</q-tooltip>
+        </q-btn>
+        <q-btn flat round dense icon="smart_toy" aria-label="Claude Project" @click="projectOpen = true">
           <q-badge v-if="m.claude_project?.stale" color="warning" floating>!</q-badge>
-          <q-tooltip>The instructions and templates for the module leader's Claude Project{{ m.claude_project?.stale ? ' (out of date)' : '' }}</q-tooltip>
+          <q-tooltip>Claude Project: the instructions and templates for the module leader's Project{{ m.claude_project?.stale ? ' (out of date)' : '' }}</q-tooltip>
         </q-btn>
-        <q-btn outline dense no-caps icon="assignment" :label="briefCount ? `Assessments · ${briefCount}` : 'Assessments'"
-          @click="assessmentsOpen = true">
-          <q-tooltip>Edit the assignment briefs, make their PDFs and download them</q-tooltip>
+        <q-btn flat round dense icon="fact_check" aria-label="Run QA on module" @click="beacon.runJob('qa', [module], {})">
+          <q-tooltip>Run QA on module</q-tooltip>
         </q-btn>
-        <q-btn-dropdown v-if="extras.length || moduleMap?.exists" outline dense no-caps icon="description"
-          :label="extras.length ? `Additional documents · ${extrasTranslated} of ${extras.length} translated` : 'Additional documents'">
-          <q-list dense style="min-width: 320px">
-            <q-item v-if="moduleMap?.exists" clickable v-close-popup @click="draftOverview">
-              <q-item-section avatar><q-icon name="auto_awesome_motion" color="primary" /></q-item-section>
-              <q-item-section>
-                <q-item-label>{{ overviewExists ? 'Redraft module overview' : 'Draft module overview' }}</q-item-label>
-                <q-item-label caption>A student-facing overview from the module map, as extra-module-overview.md</q-item-label>
-              </q-item-section>
-            </q-item>
-            <q-separator v-if="moduleMap?.exists && extras.length" />
-            <template v-for="x in extras" :key="x.path">
-              <q-item-label header class="row items-center no-wrap q-gutter-x-xs">
-                <q-icon :name="x.translated ? 'check_circle' : 'radio_button_unchecked'" :color="x.translated ? 'positive' : 'grey-5'" size="16px" />
-                <span class="text-mono">{{ x.path.split('/').slice(1).join('/') }}</span>
-              </q-item-label>
-              <q-item clickable v-close-popup :href="fileUrl(x.path, null, `download=${module}-${fileName(x.path)}`)">
-                <q-item-section avatar><q-icon name="download" color="primary" /></q-item-section>
-                <q-item-section>Download English</q-item-section>
-              </q-item>
-              <q-item v-if="x.translated" clickable v-close-popup :href="fileUrl(zhPath(x.path), null, `download=${module}-${fileName(zhPath(x.path))}`)">
-                <q-item-section avatar><q-icon name="download" color="primary" /></q-item-section>
-                <q-item-section>Download Mandarin</q-item-section>
-              </q-item>
-            </template>
-          </q-list>
-          <q-tooltip max-width="320px">extra-&lt;name&gt;.md files in the module or its units. They go out with every translation export and come back as extra-&lt;name&gt;.zh.md.</q-tooltip>
-        </q-btn-dropdown>
-        <q-btn outline dense no-caps label="Run QA on module" @click="beacon.runJob('qa', [module], {})" />
-        <template v-if="moduleMap">
-          <q-btn-dropdown v-if="moduleMap.exists" split outline dense no-caps label="Module map" :to="`/edit-doc/${moduleMap.path}`">
-            <q-badge v-if="moduleMap.errors" color="negative" floating>{{ moduleMap.errors }}</q-badge>
-            <q-badge v-else-if="moduleMap.warnings" color="warning" floating>{{ moduleMap.warnings }}</q-badge>
-            <q-list>
-              <q-item clickable v-close-popup :to="`/doc/${moduleMap.path}`">
-                <q-item-section avatar><q-icon name="visibility" /></q-item-section>
-                <q-item-section>View</q-item-section>
-              </q-item>
-              <q-item clickable v-close-popup :href="fileUrl(moduleMap.path, null, `download=${module}-course-map.md`)">
-                <q-item-section avatar><q-icon name="download" color="primary" /></q-item-section>
-                <q-item-section>Download</q-item-section>
-              </q-item>
-              <q-item v-if="moduleMap.pdf?.exists" clickable v-close-popup :href="fileUrl(moduleMap.pdf.path, null, `download=${module}-map.pdf`)">
-                <q-item-section avatar><q-icon name="download" :color="moduleMap.pdf.stale ? 'warning' : 'primary'" /></q-item-section>
-                <q-item-section>{{ moduleMap.pdf.stale ? 'Download PDF (out of date)' : 'Download PDF' }}</q-item-section>
-              </q-item>
-              <q-item v-if="moduleMap.pdf && (!moduleMap.pdf.exists || moduleMap.pdf.stale)" clickable v-close-popup @click="exportModuleMapPdf">
-                <q-item-section avatar><q-icon name="picture_as_pdf" /></q-item-section>
-                <q-item-section>{{ moduleMap.pdf.exists ? 'Update PDF' : 'Export PDF' }}</q-item-section>
-              </q-item>
-            </q-list>
-          </q-btn-dropdown>
-          <q-btn v-else flat dense no-caps disable label="Module map — missing">
-            <q-tooltip>Not in the working copy yet</q-tooltip>
-          </q-btn>
-          <!-- Two steps: extract the units' Reading paragraphs for checking, then upload the
-               checked copy as the published reading list (see exportReadingList). -->
-          <q-btn-dropdown v-if="publishedReadingList" v-model="readingListMenu" outline dense no-caps icon="menu_book" :loading="publishingReadingList"
-            :label="publishedReadingList.exists ? 'Reading list' : 'Reading list (not published)'">
-            <q-list style="min-width: 260px">
-              <q-item-label header>1 · Extract for verification</q-item-label>
-              <q-item v-if="m.reading_list?.exists" clickable v-close-popup :href="fileUrl(m.reading_list.path, null, `download=${module}-reading-list-extract.md`)">
-                <q-item-section avatar><q-icon name="download" :color="m.reading_list.stale ? 'warning' : 'primary'" /></q-item-section>
-                <q-item-section>{{ m.reading_list.stale ? 'Download extract (out of date)' : 'Download extract' }}</q-item-section>
-              </q-item>
-              <q-item v-if="m.reading_list && (!m.reading_list.exists || m.reading_list.stale)" clickable v-close-popup @click="exportReadingList">
-                <q-item-section avatar><q-icon name="menu_book" /></q-item-section>
-                <q-item-section>
-                  <q-item-label>{{ m.reading_list.exists ? 'Extract again' : 'Extract reading list' }}</q-item-label>
-                  <q-item-label caption>Every unit's Reading paragraph from the module map</q-item-label>
-                </q-item-section>
-              </q-item>
-              <q-item v-if="!m.reading_list" disable>
-                <q-item-section>Needs a module map to extract from</q-item-section>
-              </q-item>
-              <q-separator />
-              <q-item-label header>2 · Published reading list</q-item-label>
-              <!-- The real file input sits invisibly over this item (as q-file does), so the click
-                   lands on it and the browser opens its picker natively; a script-triggered
-                   input.click() isn't honoured everywhere. No v-close-popup: the menu has to stay
-                   mounted until the picker returns, so it's closed from onReadingListPicked. -->
-              <q-item clickable class="relative-position">
-                <q-item-section avatar><q-icon name="upload_file" /></q-item-section>
-                <q-item-section>
-                  <q-item-label>{{ publishedReadingList.exists ? 'Replace published list…' : 'Upload published list…' }}</q-item-label>
-                  <q-item-label caption>The checked markdown; saved as reading-list.md</q-item-label>
-                </q-item-section>
-                <input type="file" class="file-overlay" accept=".md,.markdown,.txt,text/markdown,text/plain"
-                  :aria-label="publishedReadingList.exists ? 'Replace published reading list' : 'Upload published reading list'"
-                  @change="onReadingListPicked" @cancel="readingListMenu = false">
-              </q-item>
-              <template v-if="publishedReadingList.exists">
-                <q-item clickable v-close-popup :to="`/doc/${publishedReadingList.path}`">
-                  <q-item-section avatar><q-icon name="visibility" /></q-item-section>
-                  <q-item-section>View</q-item-section>
-                </q-item>
-                <q-item clickable v-close-popup :to="`/edit-doc/${publishedReadingList.path}`">
-                  <q-item-section avatar><q-icon name="edit" /></q-item-section>
-                  <q-item-section>Edit</q-item-section>
-                </q-item>
-                <q-item clickable v-close-popup :href="fileUrl(publishedReadingList.path, null, `download=${module}-reading-list.md`)">
-                  <q-item-section avatar><q-icon name="download" color="primary" /></q-item-section>
-                  <q-item-section>Download</q-item-section>
-                </q-item>
-                <q-item v-if="publishedReadingList.pdf?.exists" clickable v-close-popup
-                  :href="fileUrl(publishedReadingList.pdf.path, null, `download=${module}-reading-list.pdf`)">
-                  <q-item-section avatar><q-icon name="download" :color="publishedReadingList.pdf.stale ? 'warning' : 'primary'" /></q-item-section>
-                  <q-item-section>{{ publishedReadingList.pdf.stale ? 'Download PDF (out of date)' : 'Download PDF' }}</q-item-section>
-                </q-item>
-                <q-item v-if="publishedReadingList.pdf && (!publishedReadingList.pdf.exists || publishedReadingList.pdf.stale)" clickable v-close-popup @click="exportReadingListPdf">
-                  <q-item-section avatar><q-icon name="picture_as_pdf" /></q-item-section>
-                  <q-item-section>{{ publishedReadingList.pdf.exists ? 'Update PDF' : 'Export PDF' }}</q-item-section>
-                </q-item>
-              </template>
-            </q-list>
-          </q-btn-dropdown>
-        </template>
       </PageHeader>
       <ClaudeProjectDialog v-model="projectOpen" :module="module" />
       <AssessmentsDialog v-model="assessmentsOpen" :module="module" />
@@ -815,45 +789,57 @@ async function sendReminder() {
                 </template>
               </tr>
             </thead>
-            <tbody v-for="g in grid" :key="g.unit">
-              <tr :class="['unit-row', { focus: focusUnit === g.unit }]" :data-unit="g.unit">
+            <!-- One block per group of module-wide documents, then one per unit (its videos, then
+                 its own documents). Document rows line up with the topic columns: English in
+                 the Script column, the PDFs in the Composed columns, the Mandarin in its own. -->
+            <tbody v-for="sec in sections" :key="sec.key" :class="{ 'doc-group': sec.kind === 'docs' }">
+              <tr v-if="sec.kind === 'unit'" :class="['unit-row', { focus: focusUnit === sec.unit }]" :data-unit="sec.unit">
                 <th :colspan="99">
-                  <input v-if="selectable(g.topics).length" type="checkbox" class="unit-sel" :aria-label="`Select every topic in ${g.unit}`"
-                    :title="`Select every topic in ${g.unit}`" :checked="allSelected(g.topics)" :indeterminate="someSelected(g.topics)"
-                    @click.stop @change="selectAll(g.topics, ($event.target as HTMLInputElement).checked)">
-                  {{ g.unit }}<span class="t">{{ m.unit_titles?.[g.unit] || '' }}</span>
-                  <span v-if="unitPlan(g.unit)?.deliveryDate" class="plan-tag"
-                    :class="unitPlan(g.unit)!.onTrack === false ? 'text-negative' : 'text-positive'">
+                  <input v-if="selectable(sec.topics).length" type="checkbox" class="unit-sel" :aria-label="`Select every topic in ${sec.unit}`"
+                    :title="`Select every topic in ${sec.unit}`" :checked="allSelected(sec.topics)" :indeterminate="someSelected(sec.topics)"
+                    @click.stop @change="selectAll(sec.topics, ($event.target as HTMLInputElement).checked)">
+                  {{ sec.unit }}<span class="t">{{ m.unit_titles?.[sec.unit] || '' }}</span>
+                  <span v-if="unitPlan(sec.unit)?.deliveryDate" class="plan-tag"
+                    :class="unitPlan(sec.unit)!.onTrack === false ? 'text-negative' : 'text-positive'">
                     <q-icon name="schedule" size="18px" />
-                    subtitles due {{ unitPlan(g.unit)!.deliveryDate }}<template v-if="unitPlan(g.unit)!.onTrack !== null"> · {{ unitPlan(g.unit)!.onTrack ? 'on track' : `${plural(unitPlan(g.unit)!.daysBehind, 'day')} behind` }}</template>
+                    subtitles due {{ unitPlan(sec.unit)!.deliveryDate }}<template v-if="unitPlan(sec.unit)!.onTrack !== null"> · {{ unitPlan(sec.unit)!.onTrack ? 'on track' : `${plural(unitPlan(sec.unit)!.daysBehind, 'day')} behind` }}</template>
                   </span>
                   <span v-else-if="plan" class="plan-tag text-grey-6">no subtitles date</span>
-                  <q-btn-dropdown v-if="g.activity?.exists" split outline dense no-caps size="sm" label="activity" class="q-ml-md" :to="`/edit-doc/${g.activity.path}`">
-                    <q-badge v-if="g.activity.errors" color="negative" floating>{{ g.activity.errors }}</q-badge>
-                    <q-badge v-else-if="g.activity.warnings" color="warning" floating>{{ g.activity.warnings }}</q-badge>
-                    <q-list>
-                      <q-item clickable v-close-popup :to="`/doc/${g.activity.path}`">
-                        <q-item-section avatar><q-icon name="visibility" /></q-item-section>
-                        <q-item-section>View</q-item-section>
-                      </q-item>
-                      <q-item clickable v-close-popup :href="fileUrl(g.activity.path, null, `download=${module}-${g.unit}-activity.md`)">
-                        <q-item-section avatar><q-icon name="download" color="primary" /></q-item-section>
-                        <q-item-section>Download</q-item-section>
-                      </q-item>
-                      <q-item v-if="g.activity.quiz?.exists" clickable v-close-popup :href="fileUrl(g.activity.quiz.package, null, 'download=1')">
-                        <q-item-section avatar><q-icon name="download" :color="g.activity.quiz.stale ? 'warning' : 'primary'" /></q-item-section>
-                        <q-item-section>{{ g.activity.quiz.stale ? 'Download QTI (out of date)' : `Download QTI · ${plural(g.activity.quiz.questions, 'question')}` }}</q-item-section>
-                      </q-item>
-                      <q-item v-if="g.activity.quiz && (!g.activity.quiz.exists || g.activity.quiz.stale)" clickable v-close-popup
-                        @click="beacon.runJob('qti', [`${module}/${g.unit}`], { force: true })">
-                        <q-item-section avatar><q-icon name="quiz" /></q-item-section>
-                        <q-item-section>{{ g.activity.quiz.exists ? 'Update QTI' : 'Export QTI' }}</q-item-section>
-                      </q-item>
-                    </q-list>
-                  </q-btn-dropdown>
                 </th>
               </tr>
-              <tr v-for="r in g.topics" :key="r.topic" :class="['topic-row', { cloud: isCloud(r), selected: state.selected.has(r.topic), dim: !matches(r) }]">
+              <tr v-else class="unit-row doc-head">
+                <th :colspan="99">
+                  <q-icon :name="sec.icon" size="18px" class="q-mr-xs" />
+                  <span v-if="sec.group === 'assessment'" class="cursor-pointer doc-head-link" @click="assessmentsOpen = true">{{ sec.label }}</span>
+                  <template v-else>{{ sec.label }}</template>
+                  <span v-if="sec.translatable" class="t">{{ sec.translated }} of {{ sec.translatable }} translated</span>
+                  <span v-if="sec.stale" class="t text-warning">{{ sec.stale }} out of date</span>
+                  <span class="doc-actions">
+                    <template v-if="sec.group === 'assessment'">
+                      <q-btn outline dense no-caps size="sm" icon="assignment" label="Manage…" @click="assessmentsOpen = true">
+                        <q-tooltip>Add, edit and delete the assessment briefs, make their PDFs and download them</q-tooltip>
+                      </q-btn>
+                      <q-btn v-if="briefsNeedPdfs" outline dense no-caps size="sm" icon="picture_as_pdf" label="Make PDFs" :loading="makingPdfs" @click="makeBriefPdfs">
+                        <q-tooltip>Makes any assessment PDF that is missing or out of date</q-tooltip>
+                      </q-btn>
+                      <q-btn v-if="quizzes.length" outline dense no-caps size="sm" icon="quiz" label="Export quizzes to LMS" @click="exportQuizzes">
+                        <q-tooltip max-width="320px">{{ STEP_HELP.qti }}</q-tooltip>
+                      </q-btn>
+                    </template>
+                    <q-btn v-if="sec.group === 'extra' && moduleMap?.exists" outline dense no-caps size="sm" icon="auto_awesome_motion"
+                      :label="overviewExists ? 'Redraft module overview' : 'Draft module overview'" @click="draftOverview">
+                      <q-tooltip max-width="320px">A student-facing overview from the module map, as extra-module-overview.md. Additional documents go out with every translation export and come back as extra-&lt;name&gt;.zh.md.</q-tooltip>
+                    </q-btn>
+                  </span>
+                </th>
+              </tr>
+              <tr v-if="sec.kind === 'docs' && !sec.items.length" class="doc-row">
+                <td></td>
+                <td :colspan="99" class="text-caption text-grey-7">
+                  {{ sec.group === 'assessment' ? 'No assessment briefs yet: add one from Manage….' : 'None yet.' }}
+                </td>
+              </tr>
+              <tr v-for="r in sec.topics" :key="r.topic" :class="['topic-row', { cloud: isCloud(r), selected: state.selected.has(r.topic), dim: !matches(r) }]">
                 <td class="sel">
                   <input v-if="r.has_dir" type="checkbox" :aria-label="`Select ${r.topic}`" :checked="state.selected.has(r.topic)"
                     @change="toggle(r.topic, ($event.target as HTMLInputElement).checked)">
@@ -930,6 +916,185 @@ async function sendReminder() {
                 </template>
                 </template>
               </tr>
+              <tr v-for="d in sec.items" :key="d.path" :class="['topic-row doc-row', { dim: !docMatches(d) }]">
+                <td class="sel"></td>
+                <td>
+                  <!-- Module map: edit, with view, download and its PDF in the menu. -->
+                  <template v-if="d.group === 'map' && !isReadingList(d)">
+                    <q-btn-dropdown v-if="docExists(d)" split flat dense no-caps :label="docLabel(d)" :to="`/edit-doc/${d.path}`" class="doc-menu">
+                      <q-list>
+                        <q-item clickable v-close-popup :to="`/doc/${d.path}`">
+                          <q-item-section avatar><q-icon name="visibility" /></q-item-section>
+                          <q-item-section>View</q-item-section>
+                        </q-item>
+                        <q-item clickable v-close-popup :href="fileUrl(d.path, null, `download=${module}-course-map.md`)">
+                          <q-item-section avatar><q-icon name="download" color="primary" /></q-item-section>
+                          <q-item-section>Download</q-item-section>
+                        </q-item>
+                        <q-item v-if="d.en?.pdf?.exists" clickable v-close-popup :href="fileUrl(d.en.pdf.path, null, `download=${module}-map.pdf`)">
+                          <q-item-section avatar><q-icon name="download" :color="d.en.pdf.stale ? 'warning' : 'primary'" /></q-item-section>
+                          <q-item-section>{{ d.en.pdf.stale ? 'Download PDF (out of date)' : 'Download PDF' }}</q-item-section>
+                        </q-item>
+                        <q-item v-if="d.en?.pdf && (!d.en.pdf.exists || d.en.pdf.stale)" clickable v-close-popup @click="exportModuleMapPdf">
+                          <q-item-section avatar><q-icon name="picture_as_pdf" /></q-item-section>
+                          <q-item-section>{{ d.en.pdf.exists ? 'Update PDF' : 'Export PDF' }}</q-item-section>
+                        </q-item>
+                      </q-list>
+                    </q-btn-dropdown>
+                    <span v-else class="text-grey-7">Module map — missing<q-tooltip>Not in the working copy yet</q-tooltip></span>
+                  </template>
+                  <!-- Reading list, in two steps: extract the units' Reading paragraphs for checking,
+                       then upload the checked copy as the published list (see exportReadingList). -->
+                  <q-btn-dropdown v-else-if="d.group === 'map'" v-model="readingListMenu" flat dense no-caps class="doc-menu" :loading="publishingReadingList"
+                    :label="docExists(d) ? 'Reading list' : 'Reading list (not published)'">
+                    <q-list style="min-width: 260px">
+                      <q-item-label header>1 · Extract for verification</q-item-label>
+                      <q-item v-if="m.reading_list?.exists" clickable v-close-popup :href="fileUrl(m.reading_list.path, null, `download=${module}-reading-list-extract.md`)">
+                        <q-item-section avatar><q-icon name="download" :color="m.reading_list.stale ? 'warning' : 'primary'" /></q-item-section>
+                        <q-item-section>{{ m.reading_list.stale ? 'Download extract (out of date)' : 'Download extract' }}</q-item-section>
+                      </q-item>
+                      <q-item v-if="m.reading_list && (!m.reading_list.exists || m.reading_list.stale)" clickable v-close-popup @click="exportReadingList">
+                        <q-item-section avatar><q-icon name="menu_book" /></q-item-section>
+                        <q-item-section>
+                          <q-item-label>{{ m.reading_list.exists ? 'Extract again' : 'Extract reading list' }}</q-item-label>
+                          <q-item-label caption>Every unit's Reading paragraph from the module map</q-item-label>
+                        </q-item-section>
+                      </q-item>
+                      <q-item v-if="!m.reading_list" disable>
+                        <q-item-section>Needs a module map to extract from</q-item-section>
+                      </q-item>
+                      <q-separator />
+                      <q-item-label header>2 · Published reading list</q-item-label>
+                      <!-- The real file input sits invisibly over this item (as q-file does), so the click
+                           lands on it and the browser opens its picker natively; a script-triggered
+                           input.click() isn't honoured everywhere. No v-close-popup: the menu has to stay
+                           mounted until the picker returns, so it's closed from onReadingListPicked. -->
+                      <q-item clickable class="relative-position">
+                        <q-item-section avatar><q-icon name="upload_file" /></q-item-section>
+                        <q-item-section>
+                          <q-item-label>{{ docExists(d) ? 'Replace published list…' : 'Upload published list…' }}</q-item-label>
+                          <q-item-label caption>The checked markdown; saved as reading-list.md</q-item-label>
+                        </q-item-section>
+                        <input type="file" class="file-overlay" accept=".md,.markdown,.txt,text/markdown,text/plain"
+                          :aria-label="docExists(d) ? 'Replace published reading list' : 'Upload published reading list'"
+                          @change="onReadingListPicked" @cancel="readingListMenu = false">
+                      </q-item>
+                      <template v-if="docExists(d)">
+                        <q-item clickable v-close-popup :to="`/doc/${d.path}`">
+                          <q-item-section avatar><q-icon name="visibility" /></q-item-section>
+                          <q-item-section>View</q-item-section>
+                        </q-item>
+                        <q-item clickable v-close-popup :to="`/edit-doc/${d.path}`">
+                          <q-item-section avatar><q-icon name="edit" /></q-item-section>
+                          <q-item-section>Edit</q-item-section>
+                        </q-item>
+                        <q-item clickable v-close-popup :href="fileUrl(d.path, null, `download=${module}-reading-list.md`)">
+                          <q-item-section avatar><q-icon name="download" color="primary" /></q-item-section>
+                          <q-item-section>Download</q-item-section>
+                        </q-item>
+                        <q-item v-if="d.en?.pdf && (!d.en.pdf.exists || d.en.pdf.stale)" clickable v-close-popup @click="exportReadingListPdf">
+                          <q-item-section avatar><q-icon name="picture_as_pdf" /></q-item-section>
+                          <q-item-section>{{ d.en.pdf.exists ? 'Update PDF' : 'Export PDF' }}</q-item-section>
+                        </q-item>
+                      </template>
+                    </q-list>
+                  </q-btn-dropdown>
+                  <!-- Assessment briefs and unit activities: edit, with view, the Mandarin and
+                       downloads in the menu (and, for a quiz, its QTI package). -->
+                  <q-btn-dropdown v-else-if="d.group === 'assessment' || d.group === 'activity'" split flat dense no-caps class="doc-menu"
+                    :label="docLabel(d)" :to="`/edit-doc/${d.path}`">
+                    <q-list>
+                      <q-item clickable v-close-popup :to="`/doc/${d.path}`">
+                        <q-item-section avatar><q-icon name="visibility" /></q-item-section>
+                        <q-item-section>View</q-item-section>
+                      </q-item>
+                      <q-item v-if="d.zh" clickable v-close-popup :to="`/edit-doc/${d.zh.path}`">
+                        <q-item-section avatar><q-icon name="translate" /></q-item-section>
+                        <q-item-section>Edit Mandarin</q-item-section>
+                      </q-item>
+                      <q-item clickable v-close-popup :href="fileUrl(d.path, null, `download=${module}-${fileName(d.path)}`)">
+                        <q-item-section avatar><q-icon name="download" color="primary" /></q-item-section>
+                        <q-item-section>Download English</q-item-section>
+                      </q-item>
+                      <q-item v-if="d.zh" clickable v-close-popup :href="fileUrl(d.zh.path, null, `download=${module}-${fileName(d.zh.path)}`)">
+                        <q-item-section avatar><q-icon name="download" color="primary" /></q-item-section>
+                        <q-item-section>Download Mandarin</q-item-section>
+                      </q-item>
+                      <template v-if="d.en?.quiz">
+                        <q-separator />
+                        <q-item v-if="d.en.quiz.exists" clickable v-close-popup :href="fileUrl(d.en.quiz.package, null, 'download=1')">
+                          <q-item-section avatar><q-icon name="download" :color="d.en.quiz.stale ? 'warning' : 'primary'" /></q-item-section>
+                          <q-item-section>{{ d.en.quiz.stale ? 'Download QTI (out of date)' : `Download QTI · ${plural(d.en.quiz.questions, 'question')}` }}</q-item-section>
+                        </q-item>
+                        <q-item v-if="!d.en.quiz.exists || d.en.quiz.stale" clickable v-close-popup
+                          @click="beacon.runJob('qti', [`${module}/${d.unit}`], { force: true })">
+                          <q-item-section avatar><q-icon name="quiz" /></q-item-section>
+                          <q-item-section>{{ d.en.quiz.exists ? 'Update QTI' : 'Export QTI' }}</q-item-section>
+                        </q-item>
+                      </template>
+                    </q-list>
+                  </q-btn-dropdown>
+                  <!-- Additional documents: view, and download either language. -->
+                  <q-btn-dropdown v-else flat dense no-caps class="doc-menu" :label="docLabel(d)">
+                    <q-list>
+                      <q-item clickable v-close-popup :to="`/doc/${d.path}`">
+                        <q-item-section avatar><q-icon name="visibility" /></q-item-section>
+                        <q-item-section>View</q-item-section>
+                      </q-item>
+                      <q-item clickable v-close-popup :href="fileUrl(d.path, null, `download=${module}-${fileName(d.path)}`)">
+                        <q-item-section avatar><q-icon name="download" color="primary" /></q-item-section>
+                        <q-item-section>Download English</q-item-section>
+                      </q-item>
+                      <q-item v-if="d.translated" clickable v-close-popup :href="fileUrl(zhPath(d.path), null, `download=${module}-${fileName(zhPath(d.path))}`)">
+                        <q-item-section avatar><q-icon name="download" color="primary" /></q-item-section>
+                        <q-item-section>Download Mandarin</q-item-section>
+                      </q-item>
+                    </q-list>
+                  </q-btn-dropdown>
+                  <span v-if="d.en?.quiz" :class="['doc-tag', d.en.quiz.stale ? 'text-warning' : 'text-grey-7']">
+                    QTI · {{ !d.en.quiz.exists ? 'not exported' : d.en.quiz.stale ? 'out of date' : plural(d.en.quiz.questions, 'question') }}
+                  </span>
+                  <span v-if="docName(d) !== docLabel(d)" class="doc-path text-mono">{{ docName(d) }}</span>
+                </td>
+                <template v-for="a in AWAITING" :key="a.key">
+                  <td class="c">
+                    <q-icon v-if="a.key === 'script'" :name="docEnglish(d).icon" :color="docEnglish(d).color" size="20px">
+                      <q-tooltip>{{ docEnglish(d).tip }}</q-tooltip>
+                    </q-icon>
+                    <span v-else class="na">—</span>
+                  </td>
+                  <template v-if="a.key === 'script'">
+                    <td v-for="mk in MARKS" :key="mk.key" class="c"><span class="na">—</span></td>
+                  </template>
+                </template>
+                <td class="c sep">
+                  <q-btn v-if="pdfCell(d.en?.pdf, 'en')?.href" round flat dense size="sm" :icon="pdfCell(d.en?.pdf, 'en')!.icon"
+                    :color="pdfCell(d.en?.pdf, 'en')!.color" :href="pdfCell(d.en?.pdf, 'en')!.href!">
+                    <q-tooltip>{{ pdfCell(d.en?.pdf, 'en')!.tip }}</q-tooltip>
+                  </q-btn>
+                  <q-icon v-else-if="pdfCell(d.en?.pdf, 'en')" name="remove" color="grey-5" size="20px"><q-tooltip>{{ pdfCell(d.en?.pdf, 'en')!.tip }}</q-tooltip></q-icon>
+                  <span v-else class="na">—</span>
+                </td>
+                <td v-if="detail" :colspan="detailCols('en').length" class="sep"></td>
+                <td v-else class="c sep"></td>
+                <template v-for="l in langs" :key="l">
+                  <td class="c sep">
+                    <q-icon v-if="docMandarin(d)" :name="docMandarin(d)!.icon" :color="docMandarin(d)!.color" size="20px">
+                      <q-tooltip>{{ docMandarin(d)!.tip }}</q-tooltip>
+                    </q-icon>
+                    <span v-else class="na">—<q-tooltip>Not translated</q-tooltip></span>
+                  </td>
+                  <td class="c sep">
+                    <q-btn v-if="pdfCell(d.zh?.pdf, l)?.href" round flat dense size="sm" :icon="pdfCell(d.zh?.pdf, l)!.icon"
+                      :color="pdfCell(d.zh?.pdf, l)!.color" :href="pdfCell(d.zh?.pdf, l)!.href!">
+                      <q-tooltip>{{ pdfCell(d.zh?.pdf, l)!.tip }}</q-tooltip>
+                    </q-btn>
+                    <q-icon v-else-if="pdfCell(d.zh?.pdf, l)" name="remove" color="grey-5" size="20px"><q-tooltip>{{ pdfCell(d.zh?.pdf, l)!.tip }}</q-tooltip></q-icon>
+                    <span v-else class="na">—</span>
+                  </td>
+                  <td v-if="detail" :colspan="detailCols(l).length"></td>
+                </template>
+              </tr>
             </tbody>
           </table>
         </q-card-section>
@@ -941,7 +1106,8 @@ async function sendReminder() {
         <q-icon name="warning" color="warning" /> validation warnings ·
         <q-icon name="error" color="negative" /> errors, blocked or a failed step ·
         <q-icon name="update" color="warning" /> a step is out of date ·
-        <q-icon name="play_circle" color="positive" /> composed, final <q-icon name="play_circle" color="warning" /> composed, draft only.
+        <q-icon name="play_circle" color="positive" /> composed, final <q-icon name="play_circle" color="warning" /> composed, draft only ·
+        <q-icon name="picture_as_pdf" color="positive" /> a document's PDF (in the Composed columns), click to download.
         A ☁ topic has cloud-only files. Click a row to open it; ⌘-click or tick to select.
       </p>
 
@@ -964,6 +1130,12 @@ async function sendReminder() {
 </template>
 
 <style scoped>
+.doc-head .doc-actions { float: right; display: inline-flex; gap: 6px; font-weight: 400; }
+.doc-head-link:hover { color: var(--q-primary); text-decoration: underline; }
+.doc-row .doc-menu { font-weight: 600; }
+.doc-row .doc-tag { margin-left: 8px; font-size: 11px; white-space: nowrap; }
+.doc-row .doc-path { margin-left: 10px; font-size: 11px; opacity: .6; }
+.doc-row .na { color: var(--q-grey-5, #bdbdbd); }
 .unit-sel { margin: 0 8px 0 0; vertical-align: middle; cursor: pointer; }
 body.body--dark .bulkbar { background: rgba(255, 255, 255, .04) !important; }
 body.body--dark .planning-card :deep(.bg-green-1) { background: rgba(76, 175, 80, .12) !important; }

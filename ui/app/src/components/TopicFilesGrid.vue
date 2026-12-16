@@ -13,6 +13,7 @@ import type { StatusArtifact, TopicStatus } from '@beacon/shared';
 import { confirm } from '@/composables/confirm';
 import { type Abortable, type UploadKind, type UploadKindSpec, imagesSummary, UPLOAD_KINDS, uploadDocTranslation, uploadTopicFile, uploadTranslatedImages } from '@/composables/topicUpload';
 import { fmtAgo } from '@/format';
+import { type ModuleDoc, moduleDocs } from '@/progress';
 import { useBeacon } from '@/stores/beacon';
 
 const beacon = useBeacon();
@@ -46,27 +47,9 @@ const rows = computed(() => {
 });
 // A module's documents that have a Mandarin translation: assignment briefs, unit activities and
 // additional documents (extra-<name>.md), in English, each with whether its .zh.md is in and
-// whether the English has changed since it was translated.
-interface DocRow { path: string; label: string; translated: boolean; stale: boolean }
-function docsOf(m: string): DocRow[] {
-  const sm = beacon.status?.summary.modules[m];
-  if (!sm) return [];
-  const all = sm.documents ?? [];
-  const zh = (path: string) => all.find((d) => d.path === path.replace(/\.md$/, '.zh.md') && d.exists);
-  const out: DocRow[] = [];
-  for (const d of all) {
-    const rel = d.path.slice(m.length + 1);
-    if (!d.exists) continue;
-    const a = /^assignment-(\d+)\.md$/.exec(rel);
-    const u = /^(U\d{2})\/activity\.md$/.exec(rel);
-    const label = a ? `Assignment ${a[1]}` : u ? `${u[1]} activity` : null;
-    if (label) out.push({ path: d.path, label, translated: !!zh(d.path), stale: !!zh(d.path)?.translation_stale });
-  }
-  for (const x of sm.extras ?? []) {
-    out.push({ path: x.path, label: x.path.slice(m.length + 1).replace('/', ' · '), translated: x.translated, stale: !!x.stale });
-  }
-  return out;
-}
+// whether the English has changed since it was translated. Shared with the module page.
+type DocRow = ModuleDoc;
+const docsOf = (m: string): DocRow[] => moduleDocs(beacon.status?.summary.modules[m], m).filter((d) => d.translatable);
 const docLabel = (d: DocRow) => d.path.split('/').slice(1).join('/');
 function docShown(d: DocRow): boolean {
   const q = search.value.trim().toLowerCase();
