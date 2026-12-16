@@ -1,8 +1,9 @@
-- Tidy main menu
 - timeline / project time projection
-  - calculate back from a set deadline for a module delivery
-  - produce calendar that can be shared (can it create an ics that I can sync with outlook?)
-  - email reminders (and current progress)
+  - ?calculate back from a set deadline for a module delivery
+  - ?produce calendar that can be shared (can it create an ics that I can sync with outlook?)
+  - ?email reminders (and current progress)
+
+- better visibility on core files, and ability to drop / replace them if required?
 
 MVP2
 
