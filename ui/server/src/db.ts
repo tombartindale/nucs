@@ -130,6 +130,9 @@ CREATE INDEX IF NOT EXISTS qa_comments_item ON qa_comments(item);
 ALTER TABLE qa_comments ADD COLUMN IF NOT EXISTS via TEXT;
 -- A suggestion made by selecting text in the subtitles or activity: the wording it replaces.
 ALTER TABLE qa_comments ADD COLUMN IF NOT EXISTS original TEXT;
+-- The item's file mtime when the comment was written: a file re-composed or edited since then
+-- marks the comment as about an earlier version. NULL for comments from before this column.
+ALTER TABLE qa_comments ADD COLUMN IF NOT EXISTS item_mtime TEXT;
 -- Agreed changes the reviewers asked to remember: wherever ORIGINAL turns up again in the
 -- Mandarin, the QA screen offers REPLACEMENT (or shows it for checking when only similar).
 -- Never applied to files automatically. context is the English it translated, when known.
@@ -208,7 +211,7 @@ export interface QaReviewRow {
 export interface QaCommentRow {
   id: number; item: string; body: string; kind: string; anchor_t: number | null; anchor_line: number | null;
   by: string; at: string; resolved: boolean; resolved_by: string | null; resolved_at: string | null;
-  via: string | null; original: string | null;
+  via: string | null; original: string | null; item_mtime: string | null;
 }
 
 export interface QaMemoryRow {
@@ -344,10 +347,10 @@ export class DB {
       [item, status, by, new Date().toISOString(), mtime]);
   }
 
-  async addQaComment(c: { item: string; body: string; kind: string; anchor_t: number | null; anchor_line: number | null; by: string; via?: string | null; original?: string | null }): Promise<QaCommentRow> {
+  async addQaComment(c: { item: string; body: string; kind: string; anchor_t: number | null; anchor_line: number | null; by: string; via?: string | null; original?: string | null; item_mtime?: string | null }): Promise<QaCommentRow> {
     const res = await this.pool.query<QaCommentRow>(
-      `INSERT INTO qa_comments(item, body, kind, anchor_t, anchor_line, by, at, via, original) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-      [c.item, c.body, c.kind, c.anchor_t, c.anchor_line, c.by, new Date().toISOString(), c.via ?? null, c.original ?? null]);
+      `INSERT INTO qa_comments(item, body, kind, anchor_t, anchor_line, by, at, via, original, item_mtime) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+      [c.item, c.body, c.kind, c.anchor_t, c.anchor_line, c.by, new Date().toISOString(), c.via ?? null, c.original ?? null, c.item_mtime ?? null]);
     return res.rows[0];
   }
 

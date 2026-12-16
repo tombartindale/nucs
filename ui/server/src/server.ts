@@ -490,7 +490,8 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
   }
   async function qaDetail(req: Req, item: string): Promise<QaItemResponse> {
     const me = (req as FastifyRequest & { email?: string }).email || (await app.operator()) || null;
-    return { item: await qaItem(item), comments: (await app.db.qaComments(item)).map((c) => toQaComment(c, me)),
+    const found = await qaItem(item);
+    return { item: found, comments: (await app.db.qaComments(item)).map((c) => toQaComment(c, me, found.mtime)),
       memory: (await app.db.qaMemory()).map(toQaMemory) };
   }
   /** An optional piece of selected wording: trimmed, bounded, null when absent or blank. */
@@ -529,7 +530,7 @@ export async function buildServer({ app, staticDir, testDisableAuth }: ServerOpt
     const original = wording(data.original, 'original');
     if (original && kind !== 'suggestion') throw new BadRequest('Only a suggestion replaces selected wording.');
     const item = await qaItem(req.params.item);
-    await app.db.addQaComment({ item: item.item, body, kind, anchor_t: anchorT, anchor_line: anchorLine, by: await whoAmI(req), via: (req as Who).via ?? null, original });
+    await app.db.addQaComment({ item: item.item, body, kind, anchor_t: anchorT, anchor_line: anchorLine, by: await whoAmI(req), via: (req as Who).via ?? null, original, item_mtime: item.mtime });
     qaChanged(item.item);
     return qaDetail(req, item.item);
   });

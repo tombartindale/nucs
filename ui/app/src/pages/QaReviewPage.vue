@@ -363,7 +363,7 @@ const sourceLink = computed(() => {
               <track v-if="qa.srtEn" kind="subtitles" srclang="en" label="English" :src="subsUrl(qa.srtEn)">
             </video>
             <div v-if="duration && videoMarks.length" class="qa-marks">
-              <span v-for="c in videoMarks" :key="c.id" class="qa-mark" :class="`mark-${c.kind}`"
+              <span v-for="c in videoMarks" :key="c.id" class="qa-mark" :class="[`mark-${c.kind}`, { 'mark-earlier': c.earlierVersion }]"
                 :style="{ left: `${(100 * c.anchorT!) / duration}%` }" @click="jump(c)">
                 <q-tooltip>{{ fmtTime(c.anchorT) }} · {{ c.body.slice(0, 120) }}</q-tooltip>
               </span>
@@ -519,6 +519,9 @@ const sourceLink = computed(() => {
                   <span class="text-caption text-grey-7">{{ c.by }} · {{ fmtAgo(c.at, beacon.now) }}</span>
                   <q-chip v-if="c.via === 'claude'" dense square size="sm" color="deep-purple-1" text-color="deep-purple-9" icon="smart_toy"
                     class="q-ml-xs">via Claude<q-tooltip>Written by Claude on {{ c.by }}'s behalf</q-tooltip></q-chip>
+                  <StateChip v-if="c.earlierVersion" kind="warn" label="Earlier version" icon="history">
+                    <q-tooltip>Written before this {{ qa?.type === 'video' ? 'video was composed again' : 'file was last changed' }}: check it still applies{{ c.anchorT !== null || c.anchorLine !== null ? ', and that its position still points at the right place' : '' }}.</q-tooltip>
+                  </StateChip>
                 </q-item-label>
                 <q-item-label v-if="c.original" class="qa-body q-mt-xs"><span class="qa-orig">{{ c.original }}</span> → <b>{{ c.body }}</b></q-item-label>
                 <q-item-label v-else class="qa-body q-mt-xs">{{ c.body }}</q-item-label>
@@ -601,6 +604,7 @@ const sourceLink = computed(() => {
 .qa-marks { position: relative; height: 12px; margin: 0 12px; }
 .qa-mark { position: absolute; top: 2px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--q-warning); cursor: pointer; }
 .qa-mark.mark-suggestion { background: var(--q-info); }
+.qa-mark.mark-earlier { opacity: .4; }
 .qa-cues { max-height: 40vh; overflow: auto; position: relative; }
 .qa-cuetable { width: 100%; border-collapse: collapse; }
 .qa-cuetable th, .qa-doctable th { position: sticky; top: 0; background: #fff; text-align: left; font-weight: 500; font-size: 12px; padding: 4px 8px; z-index: 1; }
