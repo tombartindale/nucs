@@ -608,7 +608,7 @@ const sourceLink = computed(() => {
 .qa-cues { max-height: 40vh; overflow: auto; position: relative; }
 .qa-cuetable { width: 100%; border-collapse: collapse; }
 .qa-cuetable th, .qa-doctable th { position: sticky; top: 0; background: #fff; text-align: left; font-weight: 500; font-size: 12px; padding: 4px 8px; z-index: 1; }
-:global(.body--dark) .qa-cuetable th, :global(.body--dark) .qa-doctable th { background: var(--q-dark); }
+body.body--dark .qa-cuetable th, body.body--dark .qa-doctable th { background: var(--q-dark); }
 .qa-cuetable td { padding: 4px 8px; vertical-align: top; border-top: 1px solid var(--line-2); }
 .qa-cuetable .t { width: 56px; white-space: nowrap; font-size: 12px; }
 .qa-cuetable .en { width: 45%; opacity: .8; }
