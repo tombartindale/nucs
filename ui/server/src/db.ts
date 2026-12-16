@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS runners (
     last_seen TEXT,
     revoked BOOLEAN NOT NULL DEFAULT false
 );
+ALTER TABLE runners ADD COLUMN IF NOT EXISTS protocol INTEGER;  -- runner-protocol.ts; NULL: a runner from before protocols
 -- One-time tokens an administrator hands to a new runner so it can register itself.
 CREATE TABLE IF NOT EXISTS runner_registration_tokens (
     token_hash TEXT PRIMARY KEY,
@@ -189,7 +190,7 @@ export interface JobRow {
 
 export interface RunnerRow {
   id: string; name: string; token_hash: string; labels: string; commands: string; slots: number;
-  version: string; created: string; last_seen: string | null; revoked: boolean;
+  version: string; protocol: number | null; created: string; last_seen: string | null; revoked: boolean;
 }
 
 export interface ModulePlanRow {

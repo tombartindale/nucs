@@ -27,6 +27,7 @@ import { claimNext, finishJob, leaseUntil, reapExpiredLeases } from './dispatch.
 import { BadRequest } from './errors.js';
 import { summaryFromRow } from './jobs.js';
 import type { MediaStore } from './media-store.js';
+import { RUNNER_PROTOCOL, runnerCompatible, SERVER_VERSION } from './runner-protocol.js';
 import { now, pyJson } from './util.js';
 
 export const RUNNER_PATH = '/api/runner/';
@@ -39,9 +40,6 @@ const MAX_LINES = 2000;
 // How often a runner's silent heartbeat is passed on to browsers, per job: well inside STALL_MS.
 const HEARTBEAT_PUBLISH_MS = 3000;
 const heartbeatSent = new Map<number, number>();
-/** Built into the image (Dockerfile, BEACON_VERSION). A runner on a different build is refused
- *  jobs: its bcn might snapshot or write outputs differently. 'dev' turns the check off. */
-export const SERVER_VERSION = process.env.BEACON_VERSION || 'dev';
 
 class HttpError extends Error {
   constructor(readonly statusCode: number, message: string) { super(message); }
@@ -62,6 +60,7 @@ function list(value: unknown, re: RegExp, what: string): string[] {
 export function runnerInfo(r: RunnerRow, running = 0): RunnerInfo {
   return {
     id: r.id, name: r.name, labels: JSON.parse(r.labels), commands: JSON.parse(r.commands), slots: r.slots, version: r.version,
+    protocol: r.protocol, compatible: runnerCompatible(r.protocol, r.version),
     created: r.created, last_seen: r.last_seen, running,
     online: !!r.last_seen && Date.now() - Date.parse(r.last_seen) < RUNNER_ONLINE_MS,
   };
@@ -168,10 +167,14 @@ export function registerRunnerRoutes(f: FastifyInstance, app: App, media: MediaS
     const commands = list(data.commands, LABEL_RE, 'commands');
     const slots = Math.max(1, Math.min(64, Math.trunc(Number(data.slots) || 1)));
     const version = String(data.version ?? '').slice(0, 80);
-    runner = (await db.pool.query<RunnerRow>('UPDATE runners SET labels=$1, commands=$2, slots=$3, version=$4 WHERE id=$5 RETURNING *',
-      [JSON.stringify(labels), JSON.stringify(commands), slots, version, runner.id])).rows[0];
-    if (SERVER_VERSION !== 'dev' && version !== SERVER_VERSION) {
-      throw new HttpError(409, `This runner is version ${version || 'unknown'} but the server is ${SERVER_VERSION}; update the runner's image.`);
+    const protocol = Number.isSafeInteger(data.protocol) ? Number(data.protocol) : null;
+    runner = (await db.pool.query<RunnerRow>(
+      'UPDATE runners SET labels=$1, commands=$2, slots=$3, version=$4, protocol=$5 WHERE id=$6 RETURNING *',
+      [JSON.stringify(labels), JSON.stringify(commands), slots, version, protocol, runner.id])).rows[0];
+    if (!runnerCompatible(protocol, version)) {
+      throw new HttpError(409, protocol === null
+        ? `This runner is version ${version || 'unknown'} but the server is ${SERVER_VERSION}; update the runner's image.`
+        : `This runner speaks protocol ${protocol} but the server needs ${RUNNER_PROTOCOL}; update the runner's image.`);
     }
     if (!media.enabled) throw new HttpError(503, 'Object storage is not configured on this server, so it cannot hand jobs to runners.');
     const deadline = Date.now() + CLAIM_WAIT_MS;
@@ -267,7 +270,7 @@ export function registerRunnerRoutes(f: FastifyInstance, app: App, media: MediaS
       "SELECT runner_id, count(*)::int AS n FROM jobs WHERE state='running' AND pool='remote' GROUP BY runner_id");
     const running = new Map(busy.rows.map((r) => [r.runner_id, r.n]));
     return { runners: rows.rows.map((r) => runnerInfo(r, running.get(r.id) ?? 0)), remote_commands: app.remoteCommands,
-      server_version: SERVER_VERSION };
+      server_version: SERVER_VERSION, server_protocol: RUNNER_PROTOCOL };
   });
 
   f.post('/api/admin/runners/tokens', async (req): Promise<RunnerTokenResponse> => {

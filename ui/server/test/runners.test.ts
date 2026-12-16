@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App, runnerTakes } from '../src/app.js';
 import { LOCAL } from '../src/jobs.js';
 import { claimNext, finishJob, reapExpiredLeases } from '../src/dispatch.js';
+import { RUNNER_PROTOCOL, runnerCompatible, SERVER_VERSION } from '../src/runner-protocol.js';
 import { now } from '../src/util.js';
 import { copyExample, REPO } from './harness.js';
 
@@ -17,11 +18,12 @@ const FAKE = [process.execPath, join(import.meta.dirname, 'fake-bcn.mjs')];
 let base: string;
 let app: App;
 
-async function addRunner(id: string, opts: { labels?: string[]; commands?: string[]; seen?: string | null } = {}) {
+async function addRunner(id: string,
+  opts: { labels?: string[]; commands?: string[]; seen?: string | null; protocol?: number | null } = {}) {
   await app.db.pool.query(
-    'INSERT INTO runners(id, name, token_hash, labels, commands, created, last_seen) VALUES($1, $1, $2, $3, $4, $5, $6)',
+    'INSERT INTO runners(id, name, token_hash, labels, commands, created, last_seen, protocol) VALUES($1, $1, $2, $3, $4, $5, $6, $7)',
     [id, `hash-${id}`, JSON.stringify(opts.labels ?? []), JSON.stringify(opts.commands ?? []), now(),
-      opts.seen === undefined ? now() : opts.seen]);
+      opts.seen === undefined ? now() : opts.seen, opts.protocol === undefined ? RUNNER_PROTOCOL : opts.protocol]);
 }
 
 beforeEach(async () => {
@@ -50,7 +52,23 @@ describe('runnerTakes', () => {
   });
 });
 
+describe('runnerCompatible', () => {
+  it('takes any build on the same protocol, and only the same build from a runner without one', () => {
+    expect(runnerCompatible(RUNNER_PROTOCOL, 'some-older-commit')).toBe(true);
+    expect(runnerCompatible(RUNNER_PROTOCOL + 1, SERVER_VERSION)).toBe(false);
+    expect(runnerCompatible(null, SERVER_VERSION)).toBe(true);
+    expect(runnerCompatible(null, 'some-older-commit')).toBe(SERVER_VERSION === 'dev');
+  });
+});
+
 describe('routing', () => {
+  it('auto does not count on a runner that would be refused for its protocol', async () => {
+    await addRunner('old', { protocol: RUNNER_PROTOCOL - 1 });
+    expect((await app.submitJob('compose', ['KV7015/U01/T01'], {}, 't')).pool).toBe('local');
+    await addRunner('current');
+    expect((await app.submitJob('compose', ['KV7015/U01/T01'], {}, 't')).pool).toBe('remote');
+  });
+
   it('auto runs locally with no runner online, remotely (one job per topic) once one is', async () => {
     const topics = app.topicsUnder('KV7015/U01');
     expect(topics.length).toBeGreaterThan(1);
