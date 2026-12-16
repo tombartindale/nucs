@@ -24,7 +24,9 @@ services:
       RUNNER_NAME: ${RUNNER_NAME:-}
       RUNNER_SLOTS: ${RUNNER_SLOTS:-2}
       RUNNER_THREADS: ${RUNNER_THREADS:-}
-      RUNNER_COMMANDS: ${RUNNER_COMMANDS:-compose}
+      # Blank or unset: every command routed to runners (Admin > Runners > Where jobs run).
+      # List names to restrict it, e.g. compose,bumpers. Not 'any': that is taken as a command name.
+      RUNNER_COMMANDS: ${RUNNER_COMMANDS:-}
       RUNNER_LABELS: ${RUNNER_LABELS:-}
       BCN_SCRATCH: /data/scratch
     volumes:
