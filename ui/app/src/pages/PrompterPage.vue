@@ -2,8 +2,9 @@
 // Teleprompter: the topic's narration, full screen, scrolling past a reading line.
 // Reads the same parsed script as the Script pane (bcn show), so it is always current.
 //
-// Keys: Space play/pause · ↑/↓ speed · +/− text size · ←/→ or PageUp/PageDown previous/next
-// slide (what most presentation clickers send) · Home back to the top · M mirror · F full screen
+// Keys: Space play/pause · ↑/↓ speed (half steps; below 0 scrolls backwards, so a knob sending
+// ↑/↓ can run the script either way) · +/− text size · ←/→ or PageUp/PageDown previous/next
+// slide (what most presentation clickers send) · R ease back a few lines · Home back to the top · M mirror · F full screen
 // · V voice follow · Esc leave. The control bar stays put.
 //
 // With voice follow on, Play listens instead of scrolling at a set speed: on-device speech
@@ -47,10 +48,15 @@ let elapsed = 0;          // ms spent playing
 let raf = 0;
 
 // Pixels per second scale with the text, so a speed setting feels the same at any size.
-// Speed 5 at the default size and width is roughly 145 words a minute. Voice follow has its own,
+// Speed 5 at the default size and width is roughly 145 words a minute. A negative speed scrolls
+// back up; 0 holds still while still playing. Voice follow has its own,
 // slower, base speed, which the speaker's position then pushes up or down.
 const speedKey = () => (prefs.voice ? 'voiceSpeed' : 'speed');
 const pxPerSec = () => prefs[speedKey()] * prefs.size * 0.085;
+const SPEED_STEP = 0.5;
+const SPEED_MAX = 30;
+// Voice follow can't run backwards: its speed is only the pace kept between words heard.
+const speedMin = () => (prefs.voice ? 0 : -SPEED_MAX);
 const dividers = () => [...(textEl.value?.querySelectorAll<HTMLElement>('.prompter-divider') || [])];
 const eyeY = () => (stage.value?.clientHeight || 0) * 0.33;
 
@@ -174,11 +180,28 @@ function stopListening() {
   if (voiceNote.value.startsWith('listening')) voiceNote.value = '';
 }
 
+// "Back a bit": glide up a few lines, easing out over about half a second, playing or not.
+// Pressing again while it glides adds to the distance. Afterwards play carries on from there.
+const REWIND_LINES = 3;
+let rewindLeft = 0;       // px still to glide back
+function rewind() {
+  rewindLeft += REWIND_LINES * prefs.size * 1.35;   // .prompter-text line-height
+  target = null;
+  velocity = 0;
+}
+
 function tick(now: number) {
   const dt = last ? Math.min((now - last) / 1000, 0.1) : 0;   // a stalled frame must not leap
   last = now;
   const st = stage.value;
-  if (st && playing.value) {
+  if (st && rewindLeft > 0) {
+    const step = Math.max(Math.min(rewindLeft, 40 * dt), rewindLeft * Math.min(1, dt * 7));
+    rewindLeft = pos - step <= 0 ? 0 : rewindLeft - step;
+    pos = Math.max(0, pos - step);
+    st.scrollTop = pos;
+    if (rewindLeft < 0.5) { rewindLeft = 0; moved(); }   // voice follow picks up from the new line
+    if (playing.value) elapsed += dt * 1000;
+  } else if (st && playing.value) {
     if (prefs.voice) {
       // Keep moving at the base speed, faster when the speaker is ahead of the reading line and
       // slower, down to a stop, when behind. Only a restart well over a line back scrolls up.
@@ -195,7 +218,8 @@ function tick(now: number) {
     } else {
       pos += pxPerSec() * dt;
       const max = st.scrollHeight - st.clientHeight;
-      if (pos >= max) { pos = max; setPlaying(false); }
+      if (pos >= max && pxPerSec() > 0) { pos = max; setPlaying(false); }
+      pos = Math.max(0, Math.min(max, pos));   // reversing into the top just waits there
       st.scrollTop = pos;
     }
     elapsed += dt * 1000;
@@ -219,10 +243,17 @@ function onScroll() {
 }
 
 function change(key: 'speed' | 'size' | 'width', delta: number) {
-  const limits = { speed: [1, 30], size: [24, 140], width: [40, 95] }[key];
+  const limits = { speed: [speedMin(), SPEED_MAX], size: [24, 140], width: [40, 95] }[key];
   const k = key === 'speed' ? speedKey() : key;
   prefs[k] = Math.max(limits[0], Math.min(limits[1], prefs[k] + delta));
+  if (key === 'speed') prefs[k] = Math.round(prefs[k] / SPEED_STEP) * SPEED_STEP;   // older prefs held whole steps
   savePrefs();
+}
+// Half the gauge is full at speed 12, a brisk read; anything faster just fills it.
+function speedFill() {
+  const v = prefs[speedKey()];
+  const w = Math.min(50, (Math.abs(v) / 12) * 50);
+  return v >= 0 ? { left: '50%', width: `${w}%` } : { left: `${50 - w}%`, width: `${w}%` };
 }
 function toggleMirror() { prefs.mirror = !prefs.mirror; savePrefs(); }
 function toggleVoice() {
@@ -231,6 +262,7 @@ function toggleVoice() {
   prefs.voice = !prefs.voice;
   savePrefs();
   if (!prefs.voice) setCursor(-1);
+  else if (prefs.voiceSpeed < 0) prefs.voiceSpeed = 0;
   voiceNote.value = '';
   setPlaying(was);
 }
@@ -243,15 +275,20 @@ function leave() {
   void router.push(`/topic/${props.id}`);
 }
 
+// The knob pad (tooling/prompter-pad) sends F16–F20, which macOS apps leave alone, so it does
+// nothing outside the prompter: buttons F16 voice · F17 play/pause · F18 back a bit, knob F19 slower · F20 faster.
+const PAD: Record<string, string> = { F16: 'v', F17: ' ', F18: 'r', F19: 'ArrowDown', F20: 'ArrowUp' };
+
 function onKey(e: KeyboardEvent) {
-  const k = e.key;
+  const k = PAD[e.key] ?? e.key;
   if (k === ' ' || k === 'b' || k === 'B' || k === '.') setPlaying(!playing.value);
-  else if (k === 'ArrowUp') change('speed', 1);
-  else if (k === 'ArrowDown') change('speed', -1);
+  else if (k === 'ArrowUp') change('speed', SPEED_STEP);
+  else if (k === 'ArrowDown') change('speed', -SPEED_STEP);
   else if (k === 'ArrowRight' || k === 'PageDown') goToSlide(currentSlide() + 1);
   else if (k === 'ArrowLeft' || k === 'PageUp') goToSlide(currentSlide() - 1);
   else if (k === '+' || k === '=') change('size', 4);
   else if (k === '-' || k === '_') change('size', -4);
+  else if (k === 'r' || k === 'R') rewind();
   else if (k === 'Home') { pos = 0; if (stage.value) stage.value.scrollTop = 0; elapsed = 0; moved(); }
   else if (k === 'm' || k === 'M') toggleMirror();
   else if (k === 'v' || k === 'V') toggleVoice();
@@ -308,11 +345,22 @@ onBeforeUnmount(() => {
       <q-toolbar class="bg-grey-10 text-grey-4 q-gutter-sm" style="flex-wrap: wrap">
         <q-btn :color="playing ? 'amber-8' : 'grey-8'" unelevated no-caps :icon="playing ? 'pause' : 'play_arrow'" :label="playing ? 'Pause' : 'Play'" @click="setPlaying(!playing)"><q-tooltip>Space</q-tooltip></q-btn>
         <q-btn dense no-caps :flat="!prefs.voice" :color="prefs.voice ? 'amber-8' : undefined" icon="mic" label="Voice" @click="toggleVoice()"><q-tooltip>V · follow your voice instead of a set speed</q-tooltip></q-btn>
-        <span v-for="k in (['speed', 'size', 'width'] as const)" :key="k" class="row items-center gap-xs">
+        <span class="row items-center gap-xs">
+          <span class="text-caption">Speed</span>
+          <q-btn dense flat round icon="remove" @click="change('speed', -SPEED_STEP)" />
+          <!-- Centre-zero gauge: fills right when going forward, left when reversing. -->
+          <span class="speed-gauge" :class="{ reverse: prefs[speedKey()] < 0 }">
+            <span class="speed-fill" :style="speedFill()"></span>
+          </span>
+          <b class="speed-value">{{ prefs[speedKey()] }}</b>
+          <q-btn dense flat round icon="add" @click="change('speed', SPEED_STEP)" />
+          <q-tooltip>↑/↓ or the knob · below 0 runs backwards</q-tooltip>
+        </span>
+        <span v-for="k in (['size', 'width'] as const)" :key="k" class="row items-center gap-xs">
           <span class="text-caption text-capitalize">{{ k }}</span>
-          <q-btn dense flat round icon="remove" @click="change(k, k === 'speed' ? -1 : k === 'size' ? -4 : -5)" />
-          <b>{{ prefs[k === 'speed' ? speedKey() : k] }}{{ k === 'width' ? '%' : '' }}</b>
-          <q-btn dense flat round icon="add" @click="change(k, k === 'speed' ? 1 : k === 'size' ? 4 : 5)" />
+          <q-btn dense flat round icon="remove" @click="change(k, k === 'size' ? -4 : -5)" />
+          <b>{{ prefs[k] }}{{ k === 'width' ? '%' : '' }}</b>
+          <q-btn dense flat round icon="add" @click="change(k, k === 'size' ? 4 : 5)" />
         </span>
         <q-btn dense no-caps :flat="!prefs.mirror" :color="prefs.mirror ? 'amber-8' : undefined" label="Mirror" @click="toggleMirror()"><q-tooltip>M</q-tooltip></q-btn>
         <q-btn dense flat no-caps icon="fullscreen" label="Full screen" @click="toggleFullscreen"><q-tooltip>F</q-tooltip></q-btn>

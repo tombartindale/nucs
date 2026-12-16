@@ -1,0 +1,20 @@
+# Teleprompter pad: 3 buttons + 1 knob (USB 1189:8890).
+# Sends F16–F21, which macOS apps leave alone (terminals turn them into escape codes; see README.md).
+# Buttons: F16 voice · F17 play/pause · F18 back a bit (glide up ~3 lines).
+# Knob: right F20 = faster, left F19 = slower, then backwards below 0. Press F21 = nothing.
+#
+# The knob kept its factory arrows with the plain 1x3 + 1 knob layout, so the knob keys are
+# also written to the slots right after the buttons (second "row") and to the spare knob
+# slots, in case this pad's firmware reads its knob from one of those.
+orientation: normal
+rows: 2
+columns: 3
+knobs: 3
+layers:
+  - buttons:
+      - ["f16", "f17", "f18"]
+      - ["f19", "f21", "f20"]
+    knobs:
+      - { ccw: "f19", press: "f21", cw: "f20" }
+      - { ccw: "f19", press: "f21", cw: "f20" }
+      - { ccw: "f19", press: "f21", cw: "f20" }
