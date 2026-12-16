@@ -354,19 +354,38 @@ def test_full_compose_refuses_without_bumpers(tree, capsys):
 
 
 def test_full_compose_refuses_stale_bumpers(tree, capsys):
-    """Editing the script after bcn bumpers ran leaves the intro's title out of date: a full
+    """Retitling the script after bcn bumpers ran leaves the intro's title out of date: a full
     compose must not quietly drop it (or fall back to [bumpers]) and deliver anyway."""
     t = Topic(tree, "KV7015", "U01", "T01")
     _build_up_to_cues(tree, capsys, t)
     _with_bumpers(tree, capsys, t)
     for kind in ("intro", "outro"):
         age(t.bumper(kind, "en"), 600)
+    src = t.src("en")
+    src.write_text(src.read_text().replace("A topic title", "A new title"))
+    age(src, 300)  # newer than the bumpers, older than the cue sheet
     code, env = bcn(capsys, "compose", str(t.dir))
     assert code != 0
     errors = _errors(env)
     assert {d["file"] for d in errors} == {str(t.bumper(k, "en").relative_to(t.dir)) for k in ("intro", "outro")}, errors
     assert all(d["code"] == "STEP_PREREQUISITE" and "older than" in d["message"] for d in errors)
     assert not t.composed("en").is_file()
+
+
+def test_full_compose_keeps_bumpers_after_an_untitled_edit(tree, capsys):
+    """An edit that leaves the title alone (a slide, an image) leaves the bumpers current, as
+    the topic page and bcn bumpers show them: compose uses them rather than refusing."""
+    t = Topic(tree, "KV7015", "U01", "T01")
+    _build_up_to_cues(tree, capsys, t)
+    _with_bumpers(tree, capsys, t)
+    for kind in ("intro", "outro"):
+        age(t.bumper(kind, "en"), 600)
+    src = t.src("en")
+    src.write_text(src.read_text() + "\n<!-- a slide edit -->\n")
+    age(src, 300)  # newer than the bumpers, older than the cue sheet
+    code, env = bcn(capsys, "compose", str(t.dir))
+    assert code == 0, _errors(env)
+    assert t.composed("en").is_file()
 
 
 def test_full_compose_refuses_missing_bumper_size(tree, capsys):
