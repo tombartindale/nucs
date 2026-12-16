@@ -216,6 +216,12 @@ body.captioning { background: #111; overflow: hidden; }
 .prompter-end { font-size: .4em; opacity: .4; text-align: center; margin-top: 2em; }
 .prompter-eyeline { position: fixed; left: 0; right: 0; top: 33vh; display: flex; justify-content: space-between; pointer-events: none; color: #d9a441; font-size: 22px; padding: 0 12px; transform: translateY(-50%); }
 .prompter-bar { position: fixed; left: 0; right: 0; bottom: 0; }
+/* Centre-zero speed gauge: amber forwards, blue when the script runs backwards. */
+.speed-gauge { position: relative; width: 72px; height: 8px; border-radius: 4px; background: #424242; }
+.speed-gauge::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: #9e9e9e; }
+.speed-fill { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: #ffa000; transition: left .12s, width .12s; }
+.speed-gauge.reverse .speed-fill { background: #42a5f5; }
+.speed-value { min-width: 2.6em; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* -- programme: production progress per module (scripted → recorded → edited → translated → published) */
 .ladder { display: grid; column-gap: 4px; row-gap: 6px; align-items: center; width: 100%; }

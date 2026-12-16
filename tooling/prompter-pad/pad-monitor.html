@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pad monitor</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 16px; background: #161616; color: #ddd; font: 15px/1.4 ui-monospace, Menlo, monospace; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; color: #999; }
+  button { font: inherit; margin-bottom: 12px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 3px 10px 3px 0; border-bottom: 1px solid #2a2a2a; }
+  th { color: #888; font-weight: normal; }
+  tr.down td.key { color: #ffb300; }
+  tr.wheel td.key { color: #64b5f6; }
+  .pad { color: #81c784; }
+</style>
+</head>
+<body>
+<h1>Pad monitor</h1>
+<p>Click here once, then use only the pad. Every key press and scroll the browser receives is listed, newest first.
+Green = a key the teleprompter uses for the pad (F16–F20).</p>
+<button id="clear">Clear</button>
+<table>
+  <thead><tr><th>time</th><th>event</th><th>key</th><th>code</th><th>keyCode</th><th>modifiers</th><th>prompter does</th></tr></thead>
+  <tbody id="log"></tbody>
+</table>
+<script>
+const PROMPTER = {
+  F16: 'voice on/off', F17: 'play/pause', F18: 'back a bit', F19: 'slower', F20: 'faster',
+  ArrowUp: 'faster', ArrowDown: 'slower', ArrowLeft: 'previous slide', ArrowRight: 'next slide',
+  ' ': 'play/pause', v: 'voice on/off', V: 'voice on/off',
+};
+const log = document.getElementById('log');
+const t0 = performance.now();
+function row(cls, cells, pad) {
+  const tr = document.createElement('tr');
+  tr.className = cls;
+  cells.forEach((c, i) => {
+    const td = document.createElement('td');
+    td.textContent = c;
+    if (i === 2) td.className = 'key' + (pad ? ' pad' : '');
+    tr.append(td);
+  });
+  log.prepend(tr);
+  while (log.children.length > 200) log.lastChild.remove();
+}
+const time = () => ((performance.now() - t0) / 1000).toFixed(2);
+function onKey(e) {
+  e.preventDefault();
+  const mods = ['ctrl', 'alt', 'shift', 'meta'].filter((m) => e[m + 'Key']).join('+');
+  row(e.type === 'keydown' ? 'down' : 'up',
+    [time(), e.type + (e.repeat ? ' (repeat)' : ''), JSON.stringify(e.key), e.code, e.keyCode, mods, e.type === 'keydown' ? (PROMPTER[e.key] || '—') : ''],
+    /^F(1[6-9]|20)$/.test(e.key));
+}
+addEventListener('keydown', onKey);
+addEventListener('keyup', onKey);
+addEventListener('wheel', (e) => {
+  e.preventDefault();
+  row('wheel', [time(), 'wheel', `dy ${e.deltaY.toFixed(1)}`, `dx ${e.deltaX.toFixed(1)}`, '', '', '—'], false);
+}, { passive: false });
+document.getElementById('clear').onclick = () => { log.textContent = ''; };
+</script>
+</body>
+</html>
