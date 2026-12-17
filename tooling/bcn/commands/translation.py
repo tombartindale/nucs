@@ -168,8 +168,9 @@ RETURN_INSTRUCTIONS = (
     "script last changed: where it differs from <topic_id>.slides.md and the SRT, those are right. "
     "<topic_id>.images/ holds the images the slides show, named as topic.md refers to them "
     "(assets/diagram.png is <topic_id>.images/diagram.png). Translate or remake each one that "
-    "has words in it, at the same size, and return it in <topic_id>.images/ under the same name; "
-    "an image returned unchanged, or not returned, keeps the English. "
+    "has words in it, at the same size, and return it in <topic_id>.images/ under the same name. "
+    "Return every image, including one with no words in it, unchanged: the Mandarin slides are not "
+    "finished until each image has come back. "
     "The exception is a diagram listed in <topic_id>.diagrams.md: its words are there, numbered, and "
     "the diagram is built from them, so do not edit that image. Return <topic_id>.diagrams.zh.md with "
     "every ## heading and number unchanged and the words after each number translated; a | marks a "
@@ -210,8 +211,9 @@ def _set_lang_zh(data: bytes) -> tuple[bytes, bool]:
 
 def _place_images(t: Topic, r: TopicResult, returned: list[tuple[str, Path]], dry_run: bool = False) -> dict[str, str]:
     """Each returned image beside its English one as assets/<name>.zh.<ext> (Topic.asset), by
-    the name it was sent under. One identical to the English is the translator leaving it as
-    it was: nothing is written, and the slide keeps the English."""
+    the name it was sent under. One identical to the English is the translator saying it needs
+    no translating: it is placed all the same, since every image needs its Mandarin version
+    before the Mandarin slides are finished (Topic.images_missing)."""
     actions: dict[str, str] = {}
     by_name: dict[str, list[str]] = {}
     for a in t.slide_images():
@@ -232,14 +234,20 @@ def _place_images(t: Topic, r: TopicResult, returned: list[tuple[str, Path]], dr
 
 
 def _place_zh(t: Topic, r: TopicResult, rel: str, data: bytes, dry_run: bool = False) -> str:
-    """Write data as the Mandarin version of assets/<rel>, unless it is the English or already there.
-    A dry run only says what it would do."""
+    """Write data as the Mandarin version of assets/<rel>, unless it is already there. One
+    identical to the English is placed too (an image with no words, returned unchanged), and
+    says so: "same as English". A dry run only says what it would do."""
     en = t.dir / "assets" / rel
     dest = t.dir / Topic.lang_variant(f"assets/{rel}", "zh")
-    if data == en.read_bytes():
-        return "same as English"
     if dest.is_file() and dest.read_bytes() == data:
         return "unchanged"
+    if data == en.read_bytes():
+        if dry_run:
+            return _would(r, t, dest, "replaced" if dest.exists() else "placed", " It is the same as the English.")
+        fsutil.write_bytes(dest, data)
+        r.diagnostics.append(Diagnostic("XL_IMPORTED", f"Placed {dest.relative_to(t.root)}, the same as the English.", topic=t.id,
+                                        lang="zh", file=str(dest.relative_to(t.dir))))
+        return "same as English"
     action = "replaced" if dest.exists() else "placed"
     if dry_run:
         return _would(r, t, dest, action)

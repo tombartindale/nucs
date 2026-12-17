@@ -69,9 +69,10 @@ const bumpers = computed(() => ({ intro: bumper('intro'), outro: bumper('outro')
 
 // The images the slides show, and which have a Mandarin version (assets/…/<name>.zh.<ext>,
 // drawn by the Mandarin render instead). Translated images are dropped here by the English
-// image's own file name; one with no words in it can simply stay English.
+// image's own file name. Each needs one before the Mandarin slides are finished; one with no
+// words in it is uploaded unchanged. An all-figures diagram needs none (needed: false).
 const images = computed(() => t.status.value?.slide_images ?? []);
-const imagesTranslated = computed(() => images.value.filter((i) => i.translated).length);
+const imagesTranslated = computed(() => images.value.filter((i) => i.translated || i.needed === false).length);
 const placingImages = ref(false);
 async function placeImages(files: File[] | File | null) {
   const list = files ? (Array.isArray(files) ? files : [files]) : [];
@@ -110,12 +111,13 @@ async function placeImages(files: File[] | File | null) {
             <q-icon :name="i.translated ? 'check_circle' : 'radio_button_unchecked'" :color="i.translated ? 'positive' : 'grey-5'" size="16px" />
             <span class="text-mono ellipsis" :title="i.path">{{ imageName(i.path) }}</span>
             <q-badge v-if="i.text" outline color="primary" label="words" :title="'A diagram with live text: its words go out in the translation batch, and the Mandarin diagram is built from them.'" />
-            <span v-if="!i.translated" class="text-grey-6">English</span>
+            <span v-if="!i.translated && i.needed === false" class="text-grey-6">figures only: nothing to translate</span>
+            <span v-else-if="!i.translated" class="text-warning">still to translate</span>
           </div>
         </div>
         <q-file :model-value="null" dense outlined multiple accept=".png,.jpg,.jpeg,.gif,.svg,.webp,image/*" :disable="placingImages"
           :loading="placingImages" label="Upload translated images"
-          hint="Name each file as the English image it replaces. Diagrams marked words come back through the translation import instead"
+          hint="Name each file as the English image it replaces; upload one with no words unchanged. Diagrams marked words come back through the translation import instead"
           aria-label="Upload translated images" @update:model-value="placeImages">
           <template #prepend><q-icon name="image" /></template>
         </q-file>

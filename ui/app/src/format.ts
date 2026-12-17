@@ -10,7 +10,7 @@ export const NEXT_LABEL: Record<string, string> = {
   intake: 'write the script', validate: 'validate', render: 'render', await_subtitles: 'awaiting the subtitles',
   await_video: 'awaiting the video',
   cues: 'cues', subtitles: 'subtitles', package: 'package', translation_export: 'send for translation',
-  await_translation: 'awaiting translation',
+  await_translation: 'awaiting translation', translate_images: 'translate slide images',
 };
 
 // What each action does, shared by every page that offers it.

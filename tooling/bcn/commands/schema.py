@@ -72,7 +72,8 @@ RESULT_EXTRAS: dict[str, dict[str, Any]] = {
                "hydration": {"enum": ["local", "cloud", "partial", "unknown"]},
                "unreviewed_mistranscriptions": {"type": "integer"},
                "slide_images": {"type": "array", "items": {"type": "object", "properties": {
-                   "path": {"type": "string"}, "translated": {"type": "boolean"}, "text": {"type": "boolean"}}}},
+                   "path": {"type": "string"}, "translated": {"type": "boolean"}, "text": {"type": "boolean"},
+                   "needed": {"type": "boolean"}}}},
                "marks": {"type": "object", "properties": {
                    m: {"type": "object", "properties": {"by": {"type": "string"}, "at": {"type": "string"}}}
                    for m in ("filmed", "edited")}},

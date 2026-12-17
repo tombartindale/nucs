@@ -161,6 +161,28 @@ class Topic:
                     out.append(path)
         return out
 
+    def image_needs_translation(self, rel: str) -> bool:
+        """Whether a slide image (assets/x.png, from slide_images) must have a version in each
+        translated language before that language's slides are done. Every image does, even one
+        with no words (the translator returns it unchanged), except an SVG diagram with live
+        text that is all figures: it is built from its words, and none of them translate."""
+        from . import diagram
+        if not rel.lower().endswith(".svg"):
+            return True
+        data = (self.dir / rel).read_bytes()
+        if not diagram.has_text(data):
+            return True  # sent as an image to edit
+        try:
+            return bool(diagram.to_translate(data))
+        except diagram.DiagramError:
+            return True
+
+    def images_missing(self, lang: str = "zh") -> list[str]:
+        """The slide images (assets/x.png) that still have no version in lang: until there is
+        one, that language's slides show the English image and are not finished."""
+        return [rel for rel in self.slide_images()
+                if not (self.dir / self.lang_variant(rel, lang)).is_file() and self.image_needs_translation(rel)]
+
     def asset(self, rel: str, lang: str = "en") -> Path:
         """The image a slide refers to as rel (assets/x.png), as shown in lang: its translated
         version (assets/x.zh.png) when there is one, else the English. topic.zh.md refers to

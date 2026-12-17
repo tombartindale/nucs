@@ -30,10 +30,19 @@ export function readyToTranslate(r: TopicStatus) {
 /** The editor's English subtitles are in the system (they can arrive before the video). */
 export const subtitlesIn = (r: TopicStatus) => hasArtifact(r, 'edit/master.srt');
 
-/** The translated copy is in the system once the stage reaches 'returned'. */
-export function translated(r: TopicStatus, lang: Lang = 'zh') {
+/** The slide images that need a Mandarin version (every one but an all-figures diagram) and
+ *  how many of them still have none: until they are in, the Mandarin slides are not finished. */
+export const imagesNeeded = (r: TopicStatus) => (r.slide_images ?? []).filter((i) => i.needed !== false);
+export const imagesMissing = (r: TopicStatus) => imagesNeeded(r).filter((i) => !i.translated).length;
+
+/** The Mandarin text is in the system once the stage reaches 'returned'. */
+export function textReturned(r: TopicStatus, lang: Lang = 'zh') {
   const l = r[lang], at = l.stages.indexOf('returned');
   return at >= 0 && l.stage_index >= at;
+}
+/** The translated copy is all in: the text, and a Mandarin version of every slide image. */
+export function translated(r: TopicStatus, lang: Lang = 'zh') {
+  return textReturned(r, lang) && (lang === 'en' || imagesMissing(r) === 0);
 }
 
 /** Published means composed: a full (non-draft) compose has run and passed. A stale one

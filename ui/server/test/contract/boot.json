@@ -1018,6 +1018,12 @@
    },
    {
     "area": "XL",
+    "code": "XL_IMAGES_MISSING",
+    "description": "Some slide images have no Mandarin version yet, so the Mandarin slides still show the English; they are not finished until every image is in.",
+    "level": "warn"
+   },
+   {
+    "area": "XL",
     "code": "XL_IMPORTED",
     "description": "A translated file was placed.",
     "level": "info"

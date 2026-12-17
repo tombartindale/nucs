@@ -292,7 +292,7 @@ def test_import_places_translated_images_beside_the_english(tree, tmp_path, caps
         z.writestr("batch/manifest.json", "{}")
     code, env = bcn(capsys, "translation", str(t), "--import", str(zpath))
     assert (t / "assets/fig/diagram.zh.png").read_bytes() == zh
-    assert not (t / "assets/photo.zh.png").exists(), "returned unchanged: the English stays"
+    assert (t / "assets/photo.zh.png").read_bytes() == _PNG, "returned unchanged: placed, as needing no translation"
     assert not list(t.rglob("new*.png"))
     r = env["results"][0]
     assert r["images"] == {"fig/diagram.png": "placed", "photo.png": "same as English"}
@@ -338,8 +338,8 @@ def test_a_lone_image_finds_its_slide_image_by_name_and_status_shows_it(tree, tm
     (t / "topic.md").write_text(md.replace("# Slide 3 heading\n", "# Slide 3 heading\n\n![A photo](assets/photo.png)\n"))
     code, env = bcn(capsys, "status", str(t))
     assert env["results"][0]["slide_images"] == [
-        {"path": "assets/fig/diagram.png", "translated": False, "text": False},
-        {"path": "assets/photo.png", "translated": False, "text": False}]
+        {"path": "assets/fig/diagram.png", "translated": False, "text": False, "needed": True},
+        {"path": "assets/photo.png", "translated": False, "text": False, "needed": True}]
 
     drop = tmp_path / "drop" / "KV7015-U01-T01.images"
     drop.mkdir(parents=True)
@@ -349,8 +349,8 @@ def test_a_lone_image_finds_its_slide_image_by_name_and_status_shows_it(tree, tm
     assert (t / "assets/fig/diagram.zh.png").read_bytes() == _PNG + b"zh"
     code, env = bcn(capsys, "status", str(t))
     assert env["results"][0]["slide_images"] == [
-        {"path": "assets/fig/diagram.png", "translated": True, "text": False},
-        {"path": "assets/photo.png", "translated": False, "text": False}]
+        {"path": "assets/fig/diagram.png", "translated": True, "text": False, "needed": True},
+        {"path": "assets/photo.png", "translated": False, "text": False, "needed": True}]
 
 
 # -- additional documents: extra-<name>.md in a module or a unit, only ever translated ----------
@@ -490,8 +490,8 @@ def test_import_builds_the_mandarin_diagram_from_its_translated_words(tree, tmp_
     assert env["results"][0]["images"] == {"fig/pipeline.svg": "placed"}
     assert not env["return_to_translator"]
     code, env = bcn(capsys, "status", str(t))
-    assert {"path": "assets/fig/pipeline.svg", "translated": True, "text": True} in env["results"][0]["slide_images"]
-    assert {"path": "assets/outlined.svg", "translated": False, "text": False} in env["results"][0]["slide_images"]
+    assert {"path": "assets/fig/pipeline.svg", "translated": True, "text": True, "needed": True} in env["results"][0]["slide_images"]
+    assert {"path": "assets/outlined.svg", "translated": False, "text": False, "needed": True} in env["results"][0]["slide_images"]
 
 
 def test_import_reads_a_diagrams_file_sent_in_the_first_format(tree, tmp_path, capsys):
@@ -688,3 +688,62 @@ def test_import_dry_run_checks_documents_and_writes_nothing(doc_only_module, tmp
     assert env["results"][0]["action"] == "would_place"
     # Nothing placed, and no record that a translation came back (doctranslation's state).
     assert sorted(p.relative_to(doc_only_module) for p in doc_only_module.rglob("*")) == before
+
+
+# -- every slide image needs its Mandarin version before the Mandarin slides are finished -------
+
+def _rendered_zh(t: Path) -> None:
+    """A topic whose Mandarin text and subtitles are back and checked, and whose Mandarin render
+    has run, all a minute ago: the step records are written by hand, as status reads them."""
+    from .conftest import age
+    from bcn.tree import Topic
+    (t / "topic.zh.md").write_text((t / "topic.md").read_text().replace("lang: en", "lang: zh"))
+    (t / "edit").mkdir(exist_ok=True)
+    for name in ("master.srt", "master.zh.srt"):
+        (t / "edit" / name).write_text("1\n00:00:00,000 --> 00:00:02,000\nHello\n")
+    top = Topic(t.parents[2], "KV7015", "U01", "T01")
+    n = (t / "topic.md").read_text().count("\n# Slide")
+    top.slides_dir("zh").mkdir(parents=True)
+    for i in range(1, n + 1):
+        (top.slides_dir("zh") / top.slide_name(i, "zh")).write_bytes(_PNG)
+    for f in [p for p in t.rglob("*") if p.is_file()] + [t.parents[2] / "programme.toml"]:
+        age(f, 120)
+    for step in ("validate", "subtitles", "render"):
+        top.step_file(step, "zh").write_text(json.dumps({"ok": True, "results": [{}], "diagnostics": []}))
+        age(top.step_file(step, "zh"), 60)
+
+
+def test_mandarin_is_not_rendered_while_a_slide_image_is_still_english(tree, capsys):
+    from .conftest import age
+    t = tree / "KV7015/U01/T01"
+    (t / "assets").mkdir()
+    (t / "assets/photo.png").write_bytes(_PNG)
+    (t / "topic.md").write_text((t / "topic.md").read_text().replace("# Slide 3 heading\n", "# Slide 3 heading\n\n![A photo](assets/photo.png)\n"))
+    _rendered_zh(t)
+    code, env = bcn(capsys, "status", str(t))
+    zh = env["results"][0]["zh"]
+    assert zh["stage"] == "parity_checked" and zh["next"] == "translate_images", "rendered, but the photo is still the English one"
+
+    # The image arrives after the render: the render is out of date until it runs again.
+    (t / "assets/photo.zh.png").write_bytes(_PNG)
+    code, env = bcn(capsys, "status", str(t))
+    zh = env["results"][0]["zh"]
+    assert zh["next"] == "render" and zh["steps"]["render"]["fresh"] is False
+
+    age(t / "assets/photo.zh.png", 90)   # as if it had been there before the render ran
+    code, env = bcn(capsys, "status", str(t))
+    zh = env["results"][0]["zh"]
+    assert zh["stage"] == "rendered" and zh["next"] == "compose"
+
+
+def test_a_diagram_of_figures_only_needs_no_mandarin_version(tree):
+    from bcn.tree import Topic
+    t = tree / "KV7015/U01/T01"
+    (t / "assets").mkdir()
+    (t / "assets/axis.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"><text x="1" y="1">35</text></svg>')
+    (t / "assets/photo.png").write_bytes(_PNG)
+    (t / "topic.md").write_text((t / "topic.md").read_text().replace(
+        "# Slide 3 heading\n", "# Slide 3 heading\n\n![Axis](assets/axis.svg)\n\n![A photo](assets/photo.png)\n"))
+    top = Topic(t.parents[2], "KV7015", "U01", "T01")
+    assert not top.image_needs_translation("assets/axis.svg")
+    assert top.images_missing("zh") == ["assets/photo.png"]

@@ -48,7 +48,7 @@ export interface StatusArtifact {
   mtime: string | null; hydration: 'local' | 'cloud' | 'partial' | 'unknown'; stale: boolean | null; count?: number;
 }
 export type TopicMark = 'filmed' | 'edited';
-export type TopicStatus = Omit<GenTopic, 'en' | 'zh' | 'artifacts' | 'outcomes'> & {
+export type TopicStatus = Omit<GenTopic, 'en' | 'zh' | 'artifacts' | 'outcomes' | 'slide_images'> & {
   module: string; unit: string; code: string; path: string; title: string; minutes: number | null; outcomes: string[];
   has_dir: boolean; hydration: StatusArtifact['hydration']; unreviewed_mistranscriptions: number;
   /** Progress ticked off by hand (bcn mark) before the editor's files arrive. Not stages. */
@@ -56,7 +56,10 @@ export type TopicStatus = Omit<GenTopic, 'en' | 'zh' | 'artifacts' | 'outcomes'>
   en: LangState; zh: LangState; artifacts: StatusArtifact[];
   /** The images the English slides show (assets/…), and whether each has a Mandarin version.
    *  `text`: a diagram drawn as SVG with live text, translated as words (diagrams.md), not edited. */
-  slide_images: Array<{ path: string; translated: boolean; text?: boolean }>;
+  slide_images: Array<{ path: string; translated: boolean; text?: boolean;
+    /** It must have a Mandarin version before the Mandarin slides are finished: every image
+     *  but an SVG diagram whose words are all figures (a no-words image is returned unchanged). */
+    needed?: boolean }>;
 };
 /** A unit quiz (activity.md with type: quiz) and its QTI package from bcn qti. */
 export interface QuizInfo { questions: number; package: string; exists: boolean; stale: boolean | null }

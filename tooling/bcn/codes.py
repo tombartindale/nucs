@@ -167,6 +167,7 @@ CODES: dict[str, tuple[str, str]] = {
     "XL_NO_HANDOUT": ("warn", "A topic was exported without its slides-and-narration handout: its slides are not rendered for the current script."),
     "XL_HANDOUT_OUTDATED": ("warn", "A topic was exported with a slides-and-narration handout older than its script, named as outdated."),
     "XL_IMPORTED": ("info", "A translated file was placed."),
+    "XL_IMAGES_MISSING": ("warn", "Some slide images have no Mandarin version yet, so the Mandarin slides still show the English; they are not finished until every image is in."),
     "XL_WOULD_IMPORT": ("info", "A translated file would be placed; this was a dry run, so nothing was written."),
     "XL_DIAGRAM_NO_TEXT": ("info", "A slide diagram has no live text, so it was sent as an image for the translator to edit."),
     "XL_DIAGRAM_PARITY": ("error", "A returned diagram text section does not have the English's numbered lines, in order, all translated."),
