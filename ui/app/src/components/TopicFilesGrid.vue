@@ -13,7 +13,7 @@ import type { StatusArtifact, TopicStatus } from '@beacon/shared';
 import { confirm } from '@/composables/confirm';
 import { type Abortable, type UploadKind, type UploadKindSpec, imagesSummary, UPLOAD_KINDS, uploadDocTranslation, uploadTopicFile, uploadTranslatedImages } from '@/composables/topicUpload';
 import { fmtAgo } from '@/format';
-import { type ModuleDoc, moduleDocs } from '@/progress';
+import { imagesNeeded, type ModuleDoc, moduleDocs } from '@/progress';
 import { useBeacon } from '@/stores/beacon';
 
 const beacon = useBeacon();
@@ -114,9 +114,9 @@ async function onPickDoc(d: DocRow, e: Event) {
 }
 const counts = computed(() => UPLOAD_KINDS.map((k) => rows.value.filter((t) => file(t, k)).length));
 
-// Translated slide images: optional per image (one with no words in it can stay English), so
-// a topic shows how many of its images have a Mandarin version rather than in/missing.
-const images = (t: TopicStatus) => t.slide_images ?? [];
+// Translated slide images: each needs its Mandarin version (one with no words is returned
+// unchanged), all but an all-figures diagram, so a topic shows how many are in.
+const images = (t: TopicStatus) => imagesNeeded(t);
 const translated = (t: TopicStatus) => images(t).filter((i) => i.translated).length;
 const imageRows = computed(() => rows.value.filter((t) => images(t).length));
 const imagesDone = computed(() => imageRows.value.filter((t) => translated(t) === images(t).length).length);

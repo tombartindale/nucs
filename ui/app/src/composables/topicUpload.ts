@@ -167,7 +167,7 @@ export async function uploadTranslatedImages(id: string, files: File[], images: 
 export function imagesSummary(o: ImagesOutcome): { text: string; error: boolean } {
   const parts = [
     o.placed.length ? `${o.placed.length} translated image${o.placed.length === 1 ? '' : 's'} placed` : '',
-    o.same.length ? `${o.same.join(', ')} identical to the English (kept the English)` : '',
+    o.same.length ? `${o.same.join(', ')} identical to the English (placed as needing no translation)` : '',
     o.unmatched.length ? `${o.unmatched.join(', ')} not sent: no slide shows an image of that name` : '',
     o.failed.length ? `${o.failed.join(', ')} could not be placed (see Jobs)` : '',
   ].filter(Boolean);

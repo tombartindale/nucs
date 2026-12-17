@@ -214,8 +214,17 @@ class TopicState:
             return []  # an unreadable topic.md: validate says why
         # "text": a diagram drawn as SVG with live text, whose words travel for translation
         # (bcn translation's <topic_id>.diagrams.md) rather than the image itself.
+        # "needed": it must have a Mandarin version before the Mandarin slides are finished
+        # (Topic.image_needs_translation); only an all-figures diagram does not.
         return [{"path": rel, "translated": self.t.asset(rel, "zh") != self.t.dir / rel,
-                 "text": rel.lower().endswith(".svg") and diagram.has_text((self.t.dir / rel).read_bytes())} for rel in images]
+                 "text": rel.lower().endswith(".svg") and diagram.has_text((self.t.dir / rel).read_bytes()),
+                 "needed": self.t.image_needs_translation(rel)} for rel in images]
+
+    def _images_missing(self) -> list[str]:
+        try:
+            return self.t.images_missing("zh")
+        except (OSError, UnicodeDecodeError):
+            return []
 
     def compute(self) -> dict[str, Any]:
         t = self.t
@@ -386,7 +395,15 @@ class TopicState:
 
         validate = self.step("validate", "zh", [zsrc, src])
         subtitles = self.step("subtitles", "zh", [zsrt, srt, prog])
-        render = self.step("render", "zh", [zsrc, theme_fi])
+        # The Mandarin slides draw each image's Mandarin version once it is in (Topic.asset), so
+        # one arriving after the render puts it, and everything built from it, out of date.
+        try:
+            images = [self.f(rel_zh, t.dir / rel_zh) for rel_zh in
+                      (str(t.asset(rel, "zh").relative_to(t.dir)) for rel in t.slide_images())] if t.dir.is_dir() else []
+        except (OSError, UnicodeDecodeError):
+            images = []
+        missing = self._images_missing() if t.dir.is_dir() else []
+        render = self.step("render", "zh", [zsrc, theme_fi, *images])
         # Mandarin's compose builds its own delivered video from the shared presenter footage.
         compose = self.step("compose", "zh", [video, zsubs, *pngs, *self._bumper_infos("zh")])
         package = self.step("package", "zh", [zsrc, zsrt, *pngs, zsubs, en_manifest])
@@ -395,9 +412,10 @@ class TopicState:
             "out_for_translation": exported or returned,
             "returned": returned,
             "parity_checked": validate.ok and subtitles.ok,
-            "rendered": render.ok and bool(pngs),
+            # Not rendered while any slide still shows an English image waiting for its Mandarin.
+            "rendered": render.ok and bool(pngs) and not missing,
             "packaged": manifest.exists and self._manifest_intact("manifest.zh.json")
-                        and compose.delivered,
+                        and compose.delivered and not missing,
         }
         fresh = {
             "out_for_translation": True,
@@ -430,6 +448,9 @@ class TopicState:
             else:
                 for name, s in (("validate", validate), ("subtitles", subtitles), ("render", render),
                                 ("compose", compose), ("package", package)):
+                    if name == "render" and missing:
+                        st.next = "translate_images"
+                        break
                     if name == "compose":
                         if not s.delivered:
                             st.next = name

@@ -244,7 +244,12 @@ def package_zh(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, force: 
     if not en_manifest:
         raise Fail("STEP_PREREQUISITE", "The English package does not exist.", hint="Run bcn package first.")
     require_step(t, "validate", "zh", [src, t.src("en")], "bcn validate --lang zh")
-    require_step(t, "render", "zh", [src], "bcn render --lang zh")
+    images = [t.asset(rel, "zh") for rel in t.slide_images()]
+    require_step(t, "render", "zh", [src, *images], "bcn render --lang zh")
+    if missing := t.images_missing("zh"):
+        raise Fail("XL_IMAGES_MISSING", f"{len(missing)} slide image{'' if len(missing) == 1 else 's'} still to translate: {', '.join(missing)}.",
+                   topic=t.id, lang="zh", level="error",
+                   hint="Place the Mandarin of each image (one with no words is returned unchanged), then run bcn render --lang zh and compose --lang zh again.")
     require_step(t, "subtitles", "zh", [t.srt("zh"), t.srt("en")], "bcn subtitles --lang zh")
     compose_env = require_step(t, "compose", "zh", [t.video, t.cues_csv, src], "bcn compose --lang zh")
     compose_result = compose_env.get("results", [{}])[0]

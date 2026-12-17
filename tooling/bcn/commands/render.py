@@ -194,6 +194,14 @@ def render_topic(t: Topic, r: TopicResult, tp: TopicProgress, cfg: Config, lang:
                + [t.deck_pdf(lang)]
                + ([t.handout_pdf()] if lang == "en" else []))
     step_inputs = inputs + assets + theme.files()
+    # Every slide image needs its own translation: until it is in, the slide draws the English
+    # one, and status holds this language short of rendered (Topic.images_missing).
+    if lang != "en" and (missing := t.images_missing(lang)):
+        r.diagnostics.append(Diagnostic("XL_IMAGES_MISSING",
+                                        f"{len(missing)} slide image{'' if len(missing) == 1 else 's'} still to translate: {', '.join(missing)}.",
+                                        topic=t.id, lang=lang, level="warn",
+                                        hint="Upload the Mandarin of each on the Transfer page or the topic's Slides tab, named as the English; "
+                                             "one with no words is returned unchanged."))
     if try_skip(t, r, "render", lang, outputs, step_inputs, force):
         return
     # ffmpeg (English only) scales the slides down for the handout.

@@ -607,6 +607,7 @@
     "skipped": false,
     "slide_images": [
      {
+      "needed": true,
       "path": "assets/funnel.png",
       "text": false,
       "translated": false

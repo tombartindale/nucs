@@ -13,7 +13,7 @@ import StateChip from '@/components/StateChip.vue';
 import { api, ApiError, fileUrl } from '@/api';
 import { confirm } from '@/composables/confirm';
 import { fmtAgo, fmtMinutes, LANG_NAME, plural, STAGE_LABEL, STEP_HELP, topicPath } from '@/format';
-import { bumperStatus, type DocGroup, markDone, markImplied, type ModuleDoc, moduleDocs, translated } from '@/progress';
+import { bumperStatus, type DocGroup, imagesMissing, imagesNeeded, markDone, markImplied, type ModuleDoc, moduleDocs, textReturned, translated } from '@/progress';
 import { useBeacon } from '@/stores/beacon';
 
 const BULK = ['validate', 'render', 'script', 'bumpers', 'cues', 'subtitles', 'compose', 'package'];
@@ -895,6 +895,9 @@ async function sendReminder() {
                     <q-tooltip style="white-space: pre-line">{{ halfTip(r[l], l) }}{{ '\n' + issueTip(r[l]) }}</q-tooltip>
                   </q-icon>
                   <q-icon v-else-if="translated(r, l)" name="check_circle" color="positive" size="20px"><q-tooltip>{{ LANG_NAME[l] }} copy in the system</q-tooltip></q-icon>
+                  <q-icon v-else-if="textReturned(r, l)" name="image_not_supported" color="warning" size="20px">
+                    <q-tooltip>{{ LANG_NAME[l] }} text in; {{ imagesMissing(r) }} of {{ imagesNeeded(r).length }} slide images still to translate</q-tooltip>
+                  </q-icon>
                   <q-icon v-else name="hourglass_empty" color="grey-6" size="20px"><q-tooltip style="white-space: pre-line">{{ halfTip(r[l], l) }}</q-tooltip></q-icon>
                 </td>
                 <td class="c sep">
@@ -1102,6 +1105,7 @@ async function sendReminder() {
       <p class="text-caption text-grey-7 q-mt-md">
         <q-icon name="check_circle" color="positive" /> received / in the system ·
         <q-icon name="hourglass_empty" color="grey-6" /> waiting ·
+        <q-icon name="image_not_supported" color="warning" /> Mandarin text in, slide images still to translate ·
         <q-icon name="check_box" color="primary" /> filmed / edited, ticked by hand before the recording is uploaded ·
         <q-icon name="warning" color="warning" /> validation warnings ·
         <q-icon name="error" color="negative" /> errors, blocked or a failed step ·
