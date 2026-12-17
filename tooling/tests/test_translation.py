@@ -693,8 +693,9 @@ def test_import_dry_run_checks_documents_and_writes_nothing(doc_only_module, tmp
 # -- every slide image needs its Mandarin version before the Mandarin slides are finished -------
 
 def _rendered_zh(t: Path) -> None:
-    """A topic whose Mandarin text and subtitles are back and checked, and whose Mandarin render
-    has run, all a minute ago: the step records are written by hand, as status reads them."""
+    """A topic whose Mandarin text and subtitles came back two minutes ago, checked and rendered
+    just now: the step records are written by hand, as status reads them. They are left at the
+    current time so the theme's files (as new as the checkout, in CI) are older than them."""
     from .conftest import age
     from bcn.tree import Topic
     (t / "topic.zh.md").write_text((t / "topic.md").read_text().replace("lang: en", "lang: zh"))
@@ -710,7 +711,6 @@ def _rendered_zh(t: Path) -> None:
         age(f, 120)
     for step in ("validate", "subtitles", "render"):
         top.step_file(step, "zh").write_text(json.dumps({"ok": True, "results": [{}], "diagnostics": []}))
-        age(top.step_file(step, "zh"), 60)
 
 
 def test_mandarin_is_not_rendered_while_a_slide_image_is_still_english(tree, capsys):
@@ -726,6 +726,7 @@ def test_mandarin_is_not_rendered_while_a_slide_image_is_still_english(tree, cap
 
     # The image arrives after the render: the render is out of date until it runs again.
     (t / "assets/photo.zh.png").write_bytes(_PNG)
+    age(t / "assets/photo.zh.png", -60)   # a minute after the render, whatever the clock's resolution
     code, env = bcn(capsys, "status", str(t))
     zh = env["results"][0]["zh"]
     assert zh["next"] == "render" and zh["steps"]["render"]["fresh"] is False
